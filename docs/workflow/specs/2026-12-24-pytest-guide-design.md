@@ -22,8 +22,10 @@ schema or CLI change. This is a clean extension: no ownership transition.
 - **Invariants and assets:** each example works as printed; the scanner container cannot
   write to the library.
 - **Accepted failure classes:** a remote container host does not work, because the mount
-  needs a shared filesystem, and the guide says so. The recipe can break with a later
-  Testcontainers release: CI does not run it, because that would add a dependency.
+  needs a shared filesystem, and the guide says so. An engine that enforces SELinux
+  denies the plain `ro` mount; the guide names the `ro,z` mode for that. The recipe can
+  break with a later Testcontainers release: CI does not run it, because that would add a
+  dependency.
 - **Covered elsewhere:** plugin behavior (`tests/testing/`); trusted input (Python API
   guide).
 
