@@ -80,8 +80,8 @@ path from `__file__`.
 ## Cleanup and Errors
 
 The library is in a temporary directory, which is deleted when the test or the `with`
-block ends, even after a failure. To keep the files for inspection, call
-`materialize("scenario.yaml", tmp_path / "run")` from the Python API instead.
+block ends, even after a failure. To keep the files for inspection, use the Python API
+instead: `materialize(Path(__file__).parent / "scenario.yaml", tmp_path / "run")`.
 
 If the library cannot be created, pytest reports a test error with one of the
 [Python API exceptions](python-api.md#errors). The most common are:
@@ -143,9 +143,9 @@ def test_scanner_container(chaos_run: LibraryRun) -> None:
     assert report.ok, report.findings
 ```
 
-Like the Python API example, this reports every file as an asset, so it suits scenarios
-without sidecars. Report paths relative to the mount point, as here, because the expected
-state uses library-relative paths.
+Like the Python API example, this reports every file as an asset. It suits scenarios
+without sidecars, deleted files or line breaks in file names. Report paths relative to the
+mount point, as here, because the expected state uses library-relative paths.
 
 The container engine must share the filesystem with the test, so a remote Docker host
 does not work. If SELinux denies the container access to the files, use `"ro,z"` as the
