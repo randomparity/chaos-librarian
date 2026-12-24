@@ -60,6 +60,18 @@ Every playable movie, episode, and track owns one or more variants. Each variant
 owns one bundle, and each bundle owns one or more assets. Assets define media
 containers, duration, role, and track sources.
 
+## Entity Ids
+
+Report files are named after the ids of movies, series, seasons, episodes, artists,
+albums, discs, tracks, podcasts, podcast episodes, variants, bundles and assets. Each
+of these ids:
+
+- must not be empty, `.` or `..`
+- must not contain `/`, `\` or control characters
+- must take at most 246 bytes in UTF-8
+
+Validation reports `E_ID_UNSAFE` for any other id.
+
 ## Track Sources
 
 Materialize-ready video source values:

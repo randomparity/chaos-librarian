@@ -104,7 +104,9 @@ time, defaults to `1x`, and accepts multiplier values such as `10x`.
 
 `step` advances a plan-only fixture by `--next N` user-visible step units.
 Materialize and run directories are rejected with `E_STEP_UNSUPPORTED_MODE`
-until materialized stepping is implemented.
+until materialized stepping is implemented. If the stored scenario does not pass
+validation, for example because an older version planned it, `step` prints the
+validation report, changes nothing and exits `3`.
 
 `replay` reproduces a recorded plan or run replay bundle. `--against` compares
 the replayed output with an existing original run directory.

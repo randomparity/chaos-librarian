@@ -83,7 +83,7 @@ Findings do not raise; check `report.ok`. These failures raise a
 | Exception | Cause |
 | --- | --- |
 | `ScenarioLoadError` | The scenario cannot be read or parsed. |
-| `ScenarioValidationError` | The scenario is invalid. Read `validation_report`. |
+| `ScenarioValidationError` | The scenario is invalid. Read `validation_report`. `step` raises it when the stored scenario is invalid, for example because an older version planned it. |
 | `CapabilityGateError` | A media tool is missing or lacks a feature. |
 | `MaterializationWriteError` | Files cannot be written, or `out` already exists. |
 | `MaterializationError` | Base class of the three above and of the other typed media failures. |
@@ -103,9 +103,12 @@ Two kinds of failure raise built-in exceptions instead:
 
 ## Trusted Input
 
-Use only scenarios and run directories that you or your team created. The checks
-catch mistakes and damage. They do not stop a hostile scenario or run directory from
-writing outside the run directory. The CLI has the same limit.
+Use only scenarios and run directories that you or your team created. Validation
+rejects entity ids and library paths that would put a file outside the run directory,
+and every function that writes files validates the scenario first. The checks do not
+detect symlinks planted inside a run directory, which can still redirect a write, and
+they do not limit the time or disk space that a scenario uses. The CLI has the same
+limits.
 
 ## What Is Supported
 
