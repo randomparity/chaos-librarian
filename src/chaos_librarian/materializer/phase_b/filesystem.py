@@ -33,7 +33,11 @@ from typing import Final, cast
 from chaos_librarian.clock import parse_duration
 from chaos_librarian.contract.journal import CommittedJournalEntry, JournalEntry
 from chaos_librarian.contract.materialization import FilesystemAction
-from chaos_librarian.contract.paths import resolve_under_library
+from chaos_librarian.contract.paths import (
+    PathContainmentError,
+    locate_under_library,
+    resolve_under_library,
+)
 from chaos_librarian.contract.scenario import (
     HIERARCHY_TIMELINE_ACTIONS,
     Asset,
@@ -83,6 +87,7 @@ class _PlannedHierarchyMove:
     source: Path
     destination: Path
     temp: Path
+    link_target: Path | None
 
 
 _UNSAFE_HIERARCHY_TEMP_TOKEN_CHARS: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9_.-]")
@@ -155,6 +160,33 @@ def _first_hierarchy_move_asset_id(entry: JournalEntry) -> str | None:
     return moves[0].asset_id
 
 
+def _link_target(link: Path, run_dir: Path) -> Path:
+    """Return the path a link names, one level deep, or refuse one outside ``run_dir``.
+
+    ``link`` and ``run_dir`` must already have resolved parents, so that a purely
+    lexical comparison is correct.
+    """
+    target = Path(os.path.normpath(link.parent / link.readlink()))
+    if not target.is_relative_to(run_dir):
+        raise PathContainmentError(f"link target is outside the run directory: {link.name}")
+    return target
+
+
+def _move_entry(src: Path, dst: Path, run_dir: Path) -> None:
+    """Rename ``src`` to ``dst``; a link gets new text when its folder requires it."""
+    if src.is_symlink():
+        target = _link_target(src, run_dir)
+        if target == dst:
+            raise FileExistsError(f"link cannot replace its own target: {dst.name}")
+        text = os.path.relpath(target, dst.parent)
+        if text != str(src.readlink()):
+            src.unlink()
+            dst.unlink(missing_ok=True)
+            dst.symlink_to(text)
+            return
+    src.replace(dst)
+
+
 def _move_asset(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAction:
     """Move a file in-place.
 
@@ -167,10 +199,10 @@ def _move_asset(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesystem
     asset_id = entry.target_ids[0]
     from_path = str(entry.state_delta["from_path"])
     to_path = str(entry.state_delta["to_path"])
-    src = ctx.library_root / from_path
-    dst = ctx.library_root / to_path
+    src = locate_under_library(Path(from_path), ctx.library_root)
+    dst = locate_under_library(Path(to_path), ctx.library_root)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    src.replace(dst)
+    _move_entry(src, dst, ctx.library_root.resolve().parent)
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName(entry.action),
@@ -278,9 +310,15 @@ def _hierarchy_moves(
     planned = _plan_hierarchy_moves(ctx, entry, moves)
     _prepare_hierarchy_destinations(planned)
     for plan in planned:
-        plan.source.replace(plan.temp)
+        if plan.link_target is None:
+            plan.source.replace(plan.temp)
+        else:
+            plan.source.unlink()
     for plan in planned:
-        plan.temp.replace(plan.destination)
+        if plan.link_target is None:
+            plan.temp.replace(plan.destination)
+        else:
+            plan.destination.symlink_to(os.path.relpath(plan.link_target, plan.destination.parent))
     first = planned[0].move
     return FilesystemAction(
         event_id=entry.event_id,
@@ -326,8 +364,8 @@ def _plan_hierarchy_moves(
     source_paths: set[Path] = set()
     destination_paths: set[Path] = set()
     for move in moves:
-        source = resolve_under_library(Path(move.from_path), ctx.library_root)
-        destination = resolve_under_library(Path(move.to_path), ctx.library_root)
+        source = locate_under_library(Path(move.from_path), ctx.library_root)
+        destination = locate_under_library(Path(move.to_path), ctx.library_root)
         if source in source_paths:
             raise ValueError(f"duplicate hierarchy source path: {move.from_path}")
         if destination in destination_paths:
@@ -337,6 +375,8 @@ def _plan_hierarchy_moves(
         resolved_moves.append((move, source, destination))
     planned: list[_PlannedHierarchyMove] = []
     temp_paths: set[Path] = set()
+    moved_to = {source: destination for _, source, destination in resolved_moves}
+    run_dir = ctx.library_root.resolve().parent
     event_token = _hierarchy_temp_event_token(entry.event_id)
     for index, (move, source, destination) in enumerate(resolved_moves):
         reserved_paths = source_paths | destination_paths | temp_paths
@@ -348,18 +388,31 @@ def _plan_hierarchy_moves(
                 source=source,
                 destination=destination,
                 temp=temp,
+                link_target=_hierarchy_link_target(source, moved_to, run_dir),
             )
         )
     for source in source_paths:
-        if not source.exists():
+        if not os.path.lexists(source):
             raise FileNotFoundError(source)
     for destination in destination_paths:
-        if destination.exists() and destination not in source_paths:
+        if os.path.lexists(destination) and destination not in source_paths:
             raise FileExistsError(destination)
     for plan in planned:
-        if plan.temp.exists():
+        if os.path.lexists(plan.temp):
             raise FileExistsError(plan.temp)
+        if plan.link_target == plan.destination:
+            raise FileExistsError(f"link cannot replace its own target: {plan.move.to_path}")
     return planned
+
+
+def _hierarchy_link_target(
+    source: Path, moved_to: Mapping[Path, Path], run_dir: Path
+) -> Path | None:
+    """Return where a moved link must point, or ``None`` when ``source`` is not a link."""
+    if not source.is_symlink():
+        return None
+    target = _link_target(source, run_dir)
+    return moved_to.get(target, target)
 
 
 def _hierarchy_temp_event_token(event_id: str) -> str:

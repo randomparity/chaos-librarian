@@ -77,12 +77,13 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
    run directory; a move that cannot do so fails.
 3. The content writers named above do not write through a link or replace another
    asset through a temporary name.
-4. Tests cover shallower and deeper moves, `rename_season` for series, `renumber_disc`
-   for albums, moves of link and target together, and a link at a temporary name.
+4. Tests cover shallower and deeper moves, episode swaps and season changes for
+   series, `renumber_disc` for albums, moves of link and target together, and a link at
+   a temporary name.
 
 ## Compatibility
 
 There is no schema, CLI or journal change. Existing run directories are not rewritten.
-Replaying a bundle with moved links gives corrected links. Scenarios in
-which a slow copy and another asset use the same `temp_path` now fail.
+Replaying a bundle with moved links gives corrected links. Scenarios in which
+a slow copy and another asset use the same `temp_path` now fail.
 `docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.

@@ -94,3 +94,30 @@ def resolve_under_library(candidate: Path, library_root: Path) -> Path:
             f"{candidate} -> {resolved} (library: {library_root_resolved})"
         )
     return resolved
+
+
+def locate_under_library(candidate: Path, library_root: Path) -> Path:
+    """Locate a directory entry under the library root without following it.
+
+    ``resolve_under_library`` answers "which file is this"; a move needs the
+    entry itself, because that entry can be a symlink. Only the parent folder is
+    resolved.
+
+    Args:
+        candidate: Library-relative path of the entry. It does not have to exist.
+        library_root: Path to ``<run-dir>/library/``.
+
+    Returns:
+        The entry's path below ``library_root.resolve()``.
+
+    Raises:
+        PathContainmentError: If ``candidate`` is absolute, does not name an
+            entry, or has a parent folder outside ``library_root``.
+    """
+    if candidate.is_absolute() or candidate.name in ("", ".."):
+        raise PathContainmentError(f"library path must name a relative entry: {candidate}")
+    library_root_resolved = library_root.resolve(strict=False)
+    parent = (library_root_resolved / candidate.parent).resolve(strict=False)
+    if not parent.is_relative_to(library_root_resolved):
+        raise PathContainmentError(f"library path resolves outside library (escape): {candidate}")
+    return parent / candidate.name

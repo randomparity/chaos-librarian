@@ -587,3 +587,123 @@ def test_swap_track_numbers_crosses_paths_collision_free(tmp_path: Path) -> None
         "01 Song.flac",
         "02 Song.flac",
     ]
+
+
+def _hierarchy_entry(*moves: tuple[str, str], event_id: str = "rename_001") -> JournalEntry:
+    return _atomic_entry(
+        event_id=event_id,
+        action=TimelineActionName.RENAME_SEASON,
+        target="season_1",
+        state_delta={
+            "metadata": {},
+            "path_moves": [
+                {
+                    "asset_id": f"asset_{index}",
+                    "location_id": f"location_{index}",
+                    "from_path": from_path,
+                    "to_path": to_path,
+                }
+                for index, (from_path, to_path) in enumerate(moves)
+            ],
+            "sidecar_moves": [],
+            "skipped_deleted_asset_ids": [],
+        },
+    )
+
+
+def _library_with_target(root: Path) -> tuple[Path, Path]:
+    library = root / "library"
+    (library / "tv" / "S1").mkdir(parents=True)
+    target = library / "tv" / "S1" / "target.mkv"
+    target.write_bytes(b"target")
+    return library, target
+
+
+def test_hierarchy_move_moves_the_link_and_not_its_target(tmp_path: Path) -> None:
+    library, target = _library_with_target(tmp_path)
+    link = library / "tv" / "S1" / "link.mkv"
+    link.symlink_to("target.mkv")
+
+    _apply(library, _hierarchy_entry(("tv/S1/link.mkv", "tv/a/b/link.mkv")))
+
+    moved = library / "tv/a/b/link.mkv"
+    assert not link.is_symlink()
+    assert str(moved.readlink()) == "../../S1/target.mkv"
+    assert target.read_bytes() == b"target"
+
+
+def test_hierarchy_move_of_link_and_target_keeps_them_together(tmp_path: Path) -> None:
+    library, target = _library_with_target(tmp_path)
+    (library / "links").mkdir()
+    (library / "links" / "link.mkv").symlink_to("../tv/S1/target.mkv")
+
+    _apply(
+        library,
+        _hierarchy_entry(
+            ("links/link.mkv", "link.mkv"), ("tv/S1/target.mkv", "tv/Season/target.mkv")
+        ),
+    )
+
+    assert not target.exists()
+    assert str((library / "link.mkv").readlink()) == "tv/Season/target.mkv"
+    assert (library / "link.mkv").read_bytes() == b"target"
+
+
+def test_hierarchy_swap_of_link_and_target(tmp_path: Path) -> None:
+    library, target = _library_with_target(tmp_path)
+    link = library / "tv" / "S1" / "link.mkv"
+    link.symlink_to("target.mkv")
+
+    _apply(
+        library,
+        _hierarchy_entry(
+            ("tv/S1/target.mkv", "tv/S1/link.mkv"), ("tv/S1/link.mkv", "tv/S1/target.mkv")
+        ),
+    )
+
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"target"
+    assert target.is_symlink()
+    assert target.resolve() == link.resolve()
+
+
+def test_hierarchy_move_works_through_a_symlinked_output_parent(tmp_path: Path) -> None:
+    """WHY: the output path itself can go through a symlink, as ``/tmp`` does on macOS."""
+    real = tmp_path / "real"
+    library, _ = _library_with_target(real / "run")
+    (library / "tv" / "S1" / "link.mkv").symlink_to("target.mkv")
+    (tmp_path / "alias").symlink_to(real)
+
+    _apply(
+        tmp_path / "alias" / "run" / "library",
+        _hierarchy_entry(("tv/S1/link.mkv", "tv/link.mkv")),
+    )
+
+    assert str((library / "tv" / "link.mkv").readlink()) == "S1/target.mkv"
+
+
+def test_hierarchy_link_cannot_take_the_path_its_target_left(tmp_path: Path) -> None:
+    library, target = _library_with_target(tmp_path)
+    link = library / "tv" / "S1" / "link.mkv"
+    link.symlink_to("target.mkv")
+    target.rename(library / "elsewhere.mkv")
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply(library, _hierarchy_entry(("tv/S1/link.mkv", "tv/S1/target.mkv")))
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert str(link.readlink()) == "target.mkv"
+    assert not target.is_symlink()
+
+
+@pytest.mark.parametrize("occupied", ["tv/S1/new.mkv", f"tv/S1/{_temp_name('rename_001', 0)}"])
+def test_hierarchy_move_treats_a_dangling_link_as_occupied(tmp_path: Path, occupied: str) -> None:
+    library, target = _library_with_target(tmp_path)
+    (library / occupied).symlink_to("missing.mkv")
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply(library, _hierarchy_entry(("tv/S1/target.mkv", "tv/S1/new.mkv")))
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert target.read_bytes() == b"target"
+    assert (library / occupied).is_symlink()

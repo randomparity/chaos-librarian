@@ -15,6 +15,7 @@ import pytest
 
 from chaos_librarian.contract.journal import JournalEntry
 from chaos_librarian.contract.materialization import FilesystemAction
+from chaos_librarian.contract.paths import PathContainmentError
 from chaos_librarian.contract.scenario import Asset, Scenario, TimelineActionName
 from chaos_librarian.materializer.errors import FilesystemActionError
 from chaos_librarian.materializer.phase_b import filesystem as filesystem_module
@@ -678,6 +679,107 @@ def _library_with_link(tmp_path: Path) -> tuple[Path, Path, Path]:
     return library, target, link
 
 
+def _move_link(library: Path, to_path: str, action: TimelineActionName) -> None:
+    entry = _atomic_entry(
+        event_id="move_001",
+        action=action,
+        target="asset_hd_main",
+        state_delta={"from_path": "movies-hd/link.mkv", "to_path": to_path},
+    )
+    _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.MOVE_ASSET,
+        TimelineActionName.RENAME_FILE,
+        TimelineActionName.ARCHIVE_FILE,
+        TimelineActionName.MOVE_BETWEEN_ROOTS,
+    ],
+)
+@pytest.mark.parametrize(
+    ("to_path", "link_text"),
+    [
+        pytest.param("link.mkv", "originals/target.mkv", id="shallower"),
+        pytest.param("a/b/c/link.mkv", "../../../originals/target.mkv", id="deeper"),
+        pytest.param("movies-hd/new.mkv", "../originals/target.mkv", id="same-folder"),
+        pytest.param("originals/link.mkv", "target.mkv", id="beside-target"),
+    ],
+)
+def test_moved_link_keeps_its_target(
+    tmp_path: Path, action: TimelineActionName, to_path: str, link_text: str
+) -> None:
+    """WHY: link text is relative to the link's folder, so a move must recompute it."""
+    library, target, link = _library_with_link(tmp_path)
+
+    _move_link(library, to_path, action)
+
+    moved = library / to_path
+    assert not link.is_symlink()
+    assert moved.is_symlink()
+    assert str(moved.readlink()) == link_text
+    assert moved.resolve() == target.resolve()
+    assert target.read_bytes() == b"target"
+
+
+def test_moved_link_replaces_a_file_at_the_destination(tmp_path: Path) -> None:
+    library, target, _ = _library_with_link(tmp_path)
+    occupied = library / "occupied.mkv"
+    occupied.write_bytes(b"occupied")
+
+    _move_link(library, "occupied.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert occupied.resolve() == target.resolve()
+    assert target.read_bytes() == b"target"
+
+
+def test_link_cannot_replace_its_own_target(tmp_path: Path) -> None:
+    library, target, link = _library_with_link(tmp_path)
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _move_link(library, "originals/target.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert target.read_bytes() == b"target"
+    assert link.resolve() == target.resolve()
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_link_with_a_target_outside_the_run_directory_is_not_moved(
+    tmp_path: Path, absolute: bool
+) -> None:
+    library, _, link = _library_with_link(tmp_path)
+    outside = tmp_path / "outside.mkv"
+    outside.write_bytes(b"outside")
+    link.unlink()
+    link.symlink_to(outside if absolute else "../../../outside.mkv")
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _move_link(library, "a/b/link.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert link.is_symlink()
+    assert not (library / "a/b/link.mkv").is_symlink()
+
+
+def test_moving_a_target_leaves_its_link_alone(tmp_path: Path) -> None:
+    """WHY: the journal names only the moved asset, so nothing else may change."""
+    library, target, link = _library_with_link(tmp_path)
+    entry = _atomic_entry(
+        event_id="move_001",
+        action=TimelineActionName.MOVE_ASSET,
+        target="asset_hd_main",
+        state_delta={"from_path": "originals/target.mkv", "to_path": "elsewhere/target.mkv"},
+    )
+
+    _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert not target.exists()
+    assert str(link.readlink()) == "../originals/target.mkv"
+    assert (library / "elsewhere/target.mkv").read_bytes() == b"target"
+
+
 def test_add_file_replaces_a_link_without_writing_its_target(tmp_path: Path) -> None:
     library, target, link = _library_with_link(tmp_path)
     (library / "movies-hd" / "main.mkv").write_bytes(b"main")
@@ -724,3 +826,44 @@ def test_slow_copy_start_refuses_a_temp_path_already_taken(tmp_path: Path, temp_
 
     assert isinstance(exc_info.value.cause, FileExistsError)
     assert target.read_bytes() == b"target"
+
+
+def test_slow_copy_commit_refuses_a_replaced_staged_file(tmp_path: Path) -> None:
+    """WHY: the commit renames whatever is at ``temp_path``; a link moved there in the
+    meantime would be renamed again without a corrected target."""
+    library, target, link = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    staged = "movies-hd/main.part"
+    journal = [
+        _started_entry(
+            event_id="copy_001",
+            target="asset_hd_main",
+            temp_path=staged,
+            state_delta={
+                "initial_path_at_start": "movies-hd/main.mkv",
+                "temp_path": staged,
+                "final_path": "a/b/final.mkv",
+            },
+        ),
+        _atomic_entry(
+            event_id="move_001",
+            action=TimelineActionName.MOVE_ASSET,
+            target="asset_link",
+            state_delta={"from_path": "movies-hd/link.mkv", "to_path": staged},
+        ),
+        _committed_entry(
+            event_id="copy_002",
+            target="asset_hd_main",
+            related_event_id="copy_001",
+            state_delta={"final_path": "a/b/final.mkv"},
+        ),
+    ]
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert exc_info.value.event_id == "copy_002"
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert not link.is_symlink()
+    assert (library / staged).resolve() == target.resolve()
+    assert not (library / "a/b/final.mkv").is_symlink()
