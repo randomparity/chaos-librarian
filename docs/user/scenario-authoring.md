@@ -216,6 +216,26 @@ validation rejects operations that the engine cannot execute, such as adding an
 already placed asset, moving a deleted asset, or committing an unpaired slow
 copy.
 
+### Output formats
+
+ffmpeg selects the output format from the file extension. Upper and lower case are the same.
+Timeline events can write these extensions:
+
+- containers: `avi`, `flac`, `m4a`, `m4v`, `mka`, `mkv`, `mov`, `mp3`, `mp4`, `mpeg`, `mpg`,
+  `nut`, `ts`, `wav`, `webm`, `wmv`
+- images: `avif`, `bmp`, `gif`, `jpeg`, `jpg`, `jxl`, `png`, `tif`, `tiff`, `webp`
+
+`embed_subtitle` can write only `m4v`, `mkv`, `mov`, `mp4` and `webm`.
+
+Validation reports `E_MATERIALIZE_UNSUPPORTED` when one of these events would write another
+extension: `remux_container`, `create_sidecar` for a poster, `reencode_video`,
+`reencode_audio`, `edit_metadata`, `embed_subtitle` or `write_invalid_duration_metadata`.
+Events that change an asset in place write to its current path, so an earlier `rename_file`
+or `move_asset` to another extension can cause the error.
+
+A listed extension does not mean that every codec fits. For example, `webm` cannot hold H.264
+video, so that remux passes validation and fails in ffmpeg.
+
 ## Profiles
 
 Supported profile labels are:
