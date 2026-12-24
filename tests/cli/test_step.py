@@ -125,16 +125,26 @@ class TestStepErrors:
 
     def test_missing_sentinel(self, tmp_path: Path) -> None:
         paused = _make_paused(tmp_path)
-        (paused / ".chaos-librarian-run").unlink()
-        result = runner.invoke(app, ["step", str(paused), "--next", "1"])
+        sentinel_path = paused / ".chaos-librarian-run"
+        sentinel_path.unlink()
+        result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
         assert result.exit_code == 7
+        assert json.loads(result.stderr) == {
+            "error_code": "E_SENTINEL_INVALID",
+            "message": f"sentinel missing: {sentinel_path}",
+        }
 
     def test_tampered_scenario(self, tmp_path: Path) -> None:
         paused = _make_paused(tmp_path)
         sp = paused / "scenario.yaml"
         sp.write_text(sp.read_text() + "\n# tamper\n")
-        result = runner.invoke(app, ["step", str(paused), "--next", "1"])
+        result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
         assert result.exit_code == 7
+        payload = json.loads(result.stderr)
+        assert payload["error_code"] == "E_SCENARIO_TAMPERED"
+        recorded = json.loads((paused / "replay.json").read_text())["run_id"]
+        assert payload["details"]["recorded_run_id"] == recorded
+        assert payload["details"]["recomputed_run_id"] != recorded
 
     def test_corrupt_journal(self, tmp_path: Path) -> None:
         # Need a journal with entries to corrupt — use --steps 1
@@ -151,8 +161,13 @@ class TestStepErrors:
             ],
         )
         (out / "journal.jsonl").write_text("{not json\n")
-        result = runner.invoke(app, ["step", str(out), "--next", "1"])
+        result = runner.invoke(app, ["step", str(out), "--next", "1", "--json"])
         assert result.exit_code == 1
+        payload = json.loads(result.stderr)
+        assert payload["error_code"] == "E_JOURNAL_CORRUPT"
+        assert payload["details"]["kind"] == "parse"
+        assert payload["details"]["line"] == 1
+        assert payload["details"]["detail"]
 
     def test_step_refuses_in_progress_sentinel(self, tmp_path: Path) -> None:
         """WHY: a partial materialize run-dir must not be advanced by step;
