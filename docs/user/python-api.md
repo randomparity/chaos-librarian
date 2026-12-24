@@ -110,6 +110,8 @@ writing outside the run directory. The CLI has the same limit.
 ## What Is Supported
 
 The supported names are those in `chaos_librarian.__all__`. Import them from
-`chaos_librarian`; every submodule is internal and can change without notice. The
-package includes type information. Data models follow the
+`chaos_librarian`. The one supported submodule is `chaos_librarian.testing`, an opt-in
+pytest plugin. It needs the `testing` extra, and a top-level `conftest.py` enables it with
+`pytest_plugins = ["chaos_librarian.testing"]`. Every other submodule is internal and can
+change without notice. The package includes type information. Data models follow the
 [schema versions](../contract/schema-reference.md).

@@ -4,7 +4,7 @@
 
 Teams that test scanners with pytest write their own setup, cleanup and error handling
 around the Python API. The scope is frozen in the
-[WORK:SCOPE comment](https://github.com/randomparity/chaos-librarian/issues/272#issuecomment-8034440641).
+[WORK:SCOPE comment](https://github.com/randomparity/chaos-librarian/issues/272#issuecomment-8035561725).
 [ADR 0020](../../adr/0020-opt-in-pytest-plugin.md) records the public decisions.
 
 ## Design
@@ -29,11 +29,11 @@ both enables the plugin and imports `chaos_library` gets a `PytestAssertRewriteW
 
 `pyproject.toml` gains `testing = ["pytest>=8,<10"]`. The design spec, the package
 docstring and the Python API guide name the one supported submodule.
-A new guide, `docs/user/pytest.md`, holds the usage and the container recipe.
+The user guide and the container recipe belong to #283.
 
 ## Success
 
-1. A consumer project whose `conftest.py` has only the documented line runs a marked
+1. A consumer project whose `conftest.py` has only the line in ADR 0020 runs a marked
    test under `--strict-markers` and `-W error`, from any current directory. Importing
    `chaos_library` in that `conftest.py` as well adds no warning.
 2. The temporary directory is gone after a passing test, a failing test, an invalid
@@ -42,23 +42,22 @@ A new guide, `docs/user/pytest.md`, holds the usage and the container recipe.
    `CapabilityGateError`; a missing marker reports the correct form. None is a skip.
 4. `import chaos_librarian` does not load pytest.
 5. The plugin tests pass on pytest 8.0.0 and on the locked version.
-6. The documented container recipe passes once, by hand, against a real container.
 
 ## Failure model
 
 - **Actors and deployments:** developers and CI jobs running pytest on their own
-  scenarios, locally or in a container host that shares the filesystem.
+  scenarios.
 - **Invariants and assets:** no leftover media on disk; no silent skip; no pytest import
   from the core package; the public names above.
 - **Accepted failure classes:** a killed process leaves its temporary directory, as
-  with any temporary file; a remote Docker host cannot see the mount; the marker does
-  nothing on a test that does not request `chaos_run`.
+  with any temporary file; the marker does nothing on a test that does
+  not request `chaos_run`.
 - **Covered elsewhere:** late watchers with `run` (#282); podcast scenarios (#275);
-  unsafe entity ids (#273).
+  unsafe entity ids (#273); the user guide and containers (#283).
 
 **Threat model.** No new trust boundary: scenarios are trusted input, as the Python API
-guide states. The container gets a read-only mount of the library only. The one new
-dependency, pytest, is optional and already in the development group.
+guide states. The one new dependency, pytest, is optional and already in the development
+group.
 
 ## Validation
 
