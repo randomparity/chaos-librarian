@@ -12,7 +12,8 @@ ignores it.
 
 - `validation/rules/paths/entity_id_safety.py` adds `rule_entity_id_safe`. It walks the
   13 id kinds with the existing `iter_global_namespaces` and reuses
-  `is_safe_path_component`, adding the 246-byte limit (255 − `.json` − `.tmp`). It
+  `is_safe_path_component`, adding the 246-byte limit (255 − `.json` − `.tmp`).
+  An id that UTF-8 cannot encode also fails, because no report could be written. It
   reports `E_ID_UNSAFE` at the id. The message quotes at most 40 characters of the id.
 - `scenario_io` turns a YAML binary scalar into its UTF-8 text while loading. The
   scenario model already reads such a value as text, so without this the semantic
@@ -32,7 +33,8 @@ ignores it.
 2. `plan`, `step`, `materialize` and `run` refuse a scenario with an unsafe id and
    change no file inside or outside the run directory. `replay` refuses it with its
    existing integrity error (exit 6).
-3. A changed stored scenario still reports `ScenarioTamperedError`, valid or not.
+3. A changed stored scenario that still parses reports `ScenarioTamperedError`, valid or
+   not.
 4. The Python API guide says what the checks now guarantee and what they do not.
 
 ## Failure model

@@ -17,7 +17,8 @@ untrusted for import paths.
 1. Every movie, series, season, episode, artist, album, disc, track, podcast, podcast
    episode, variant, bundle and asset id must be safe as one file name. An id is
    rejected when it is empty, `.` or `..`, when it contains `/`, `\` or a control
-   character (U+0000 to U+001F), or when it is longer than 246 bytes in UTF-8.
+   character (U+0000 to U+001F), or when it cannot be encoded in UTF-8 or takes more
+   than 246 bytes.
 2. Validation enforces this with the error code `E_ID_UNSAFE`. The limit leaves room
    in a 255-byte file name for `.json` and the `.tmp` suffix of an atomic write.
 3. `step` refuses a run whose stored scenario fails validation, as `plan`,
@@ -32,7 +33,11 @@ untrusted for import paths.
 - A run directory planned by an older version can now fail `step` for any validation
   rule added since, not only this one.
 - Report writers trust validated ids. New code that writes reports must validate first.
-- Root, event and scenario ids stay unrestricted because no file is named after them.
+- The loader now gives the semantic rules the text of a YAML binary scalar, which is
+  what the engine already used. Existing rules can reject such values where they
+  skipped them before.
+- Root, event and scenario ids stay unrestricted. No report is named after them, and the
+  one temporary file name that uses an event id replaces unsafe characters.
 - Ids that differ only by case or Unicode form can still share a report file on some
   file systems.
 
