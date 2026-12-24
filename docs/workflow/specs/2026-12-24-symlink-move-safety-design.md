@@ -23,9 +23,15 @@ without checking them, so they can go through a link or replace another asset.
   destination. A file already at the destination is replaced, as in an ordinary move.
 - Hierarchy moves act on the directory entry, not on what it resolves to. When the same
   event also moves the target, the link gets the target's new path. This includes swaps.
+- Links, targets and the run directory are compared in one resolved spelling, so an
+  output path that itself goes through a symlink works.
 - A move fails when the link's target is outside the run directory, or when the
-  destination is the link's own target. The run then ends with the usual filesystem
+  destination is the link's own target, for single and hierarchy moves alike. The run then ends with the usual filesystem
   failure and its library is removed.
+
+Slow copies, remuxes and other events that write content are not link moves. As today,
+they leave a regular file at the linked asset's path and do not change the old target.
+`add_file` after `delete_file` also restores a regular file.
 
 ### Moving the file a link points at
 
@@ -68,8 +74,8 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
    run directory; a move that cannot do so fails.
 3. The content writers named above do not write through a link or replace another
    asset through a temporary name.
-4. Tests cover shallower and deeper moves, series and album renames, moves of link and
-   target together, and a link at a temporary name.
+4. Tests cover shallower and deeper moves, `rename_season` for series, `renumber_disc`
+   for albums, moves of link and target together, and a link at a temporary name.
 
 ## Compatibility
 
