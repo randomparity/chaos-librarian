@@ -116,7 +116,8 @@ upper bound needs the suite run at the new version.
 1. The five functions and `LibraryRun` work when imported from `chaos_librarian`.
 2. Existing CLI tests pass; only two monkeypatch targets move with the code.
 3. A built wheel contains `chaos_librarian/py.typed`.
-4. `uv.lock` changes only this package's `requires-dist` specifiers.
+4. `uv.lock` changes only this package's `requires-dist` specifiers and the lock
+   format revision that uv writes; no locked version moves.
 5. ADR 0018 and the design spec name the supported surface.
 6. A real-media test imports only `chaos_librarian`, scans files, and sees `ok`
    for a correct scan and findings after a file is changed.
