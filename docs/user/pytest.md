@@ -122,7 +122,7 @@ def test_scanner_container(chaos_run: LibraryRun) -> None:
         .with_volume_mapping(chaos_run.path, "/library", "ro")
     )
     with container:
-        scan = "cd /library && find . -type f -exec sha256sum {} +"
+        scan = "cd /library && find -L . -type f -exec sha256sum {} +"
         exit_code, output = container.exec(["sh", "-c", scan])
     assert exit_code == 0, output.decode()
 
