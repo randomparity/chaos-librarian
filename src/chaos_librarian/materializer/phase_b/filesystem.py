@@ -24,6 +24,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -172,8 +173,15 @@ def _link_target(link: Path, run_dir: Path) -> Path:
     return target
 
 
+def _require_movable(source: Path) -> None:
+    """Refuse a folder: renaming it would also move links that need new text."""
+    if source.is_dir() and not source.is_symlink():
+        raise IsADirectoryError(f"asset path is a folder: {source.name}")
+
+
 def _move_entry(src: Path, dst: Path, run_dir: Path) -> None:
     """Rename ``src`` to ``dst``; a link gets new text when its folder requires it."""
+    _require_movable(src)
     if src.is_symlink():
         target = _link_target(src, run_dir)
         if target == dst:
@@ -218,7 +226,7 @@ def _delete_file(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesyste
     """Unlink the file at ``state_delta['removed_path']``."""
     asset_id = entry.target_ids[0]
     removed_path = str(entry.state_delta["removed_path"])
-    removed = ctx.library_root / removed_path
+    removed = locate_under_library(Path(removed_path), ctx.library_root)
     ctx.restoration_cache[asset_id] = removed.read_bytes()
     removed.unlink()
     return FilesystemAction(
@@ -237,7 +245,7 @@ def _add_file(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAc
     asset_id = entry.target_ids[0]
     added_path = str(entry.state_delta["added_path"])
     data = ctx.restoration_cache.pop(asset_id)
-    dst = ctx.library_root / added_path
+    dst = locate_under_library(Path(added_path), ctx.library_root)
     temp = create_temp_sibling(dst, ctx.resolved_seed)
     temp.write_bytes(data)
     temp.replace(dst)
@@ -263,7 +271,7 @@ def _remove_sidecar(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesy
     """
     asset_id = entry.target_ids[0]
     removed_path = str(entry.state_delta["removed_sidecar_path"])
-    (ctx.library_root / removed_path).unlink()
+    locate_under_library(Path(removed_path), ctx.library_root).unlink()
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName.REMOVE_SIDECAR,
@@ -394,6 +402,7 @@ def _plan_hierarchy_moves(
     for source in source_paths:
         if not os.path.lexists(source):
             raise FileNotFoundError(source)
+        _require_movable(source)
     for destination in destination_paths:
         if os.path.lexists(destination) and destination not in source_paths:
             raise FileExistsError(destination)
@@ -467,8 +476,8 @@ def _slow_copy_start(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Files
     initial_path = str(entry.state_delta["initial_path_at_start"])
     temp_path = str(entry.state_delta["temp_path"])
     final_path = str(entry.state_delta["final_path"])
-    src = ctx.library_root / initial_path
-    dst = ctx.library_root / temp_path
+    src = locate_under_library(Path(initial_path), ctx.library_root)
+    dst = locate_under_library(Path(temp_path), ctx.library_root)
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.touch(exist_ok=False)
     shutil.copyfile(src, dst)
@@ -502,7 +511,8 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
         raise ChaosLibrarianValueError(f"{entry.event_id} is not a committed slow_copy entry")
     pending = ctx.pending_slow_copy.pop(entry.related_event_id)
     final_path = str(entry.state_delta["final_path"])
-    if not os.path.samestat((ctx.library_root / pending.temp_path).lstat(), pending.staged):
+    staged = locate_under_library(Path(pending.temp_path), ctx.library_root)
+    if _file_identity(staged.lstat()) != _file_identity(pending.staged):
         raise FileExistsError(f"slow_copy temp_path was replaced: {pending.temp_path}")
     promote_slow_copy(
         library_root=ctx.library_root,
@@ -521,6 +531,17 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
     )
 
 
+def _file_identity(status: os.stat_result) -> tuple[int, ...]:
+    """Identify a file; the inode number alone can be reused after a removal."""
+    return (
+        status.st_dev,
+        status.st_ino,
+        stat.S_IFMT(status.st_mode),
+        status.st_size,
+        status.st_mtime_ns,
+    )
+
+
 def promote_slow_copy(
     *,
     library_root: Path,
@@ -529,11 +550,13 @@ def promote_slow_copy(
     final_path: str,
 ) -> None:
     """Promote a staged slow-copy temp file to its final path."""
+    initial = locate_under_library(Path(initial_path), library_root)
+    temp = locate_under_library(Path(temp_path), library_root)
+    dst = locate_under_library(Path(final_path), library_root)
     if initial_path != final_path:
-        (library_root / initial_path).unlink(missing_ok=True)
-    dst = library_root / final_path
+        initial.unlink(missing_ok=True)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    (library_root / temp_path).replace(dst)
+    temp.replace(dst)
 
 
 _DISPATCH: Final[

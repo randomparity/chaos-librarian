@@ -12,6 +12,7 @@ import pytest
 from chaos_librarian.contract.journal import AtomicJournalEntry, JournalPhase
 from chaos_librarian.contract.manifest import ProbedMedia
 from chaos_librarian.contract.materialization import ToolInvocation
+from chaos_librarian.contract.paths import PathContainmentError
 from chaos_librarian.contract.scenario import (
     Asset,
     AudioChannelLayout,
@@ -1814,3 +1815,40 @@ class TestApplyMediaActionIOErrorWrapping:
         assert exc_info.value.action == TimelineActionName.REENCODE_VIDEO
         assert exc_info.value.asset_id == "a0"
         assert isinstance(exc_info.value.cause, KeyError)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.REENCODE_VIDEO,
+        TimelineActionName.REENCODE_AUDIO,
+        TimelineActionName.REMUX_CONTAINER,
+        TimelineActionName.EDIT_METADATA,
+        TimelineActionName.EMBED_SUBTITLE,
+        TimelineActionName.EXTRACT_SUBTITLE,
+        TimelineActionName.UPDATE_SIDECAR,
+        TimelineActionName.CREATE_SIDECAR,
+    ],
+)
+def test_output_folder_outside_the_library_is_refused(media_ctx, tmp_path, action):
+    """WHY: exclusive creation protects a file name, not the folders above it."""
+    library = tmp_path / "library"
+    library.mkdir()
+    (tmp_path / "other").mkdir()
+    (library / "linked").symlink_to("../other")
+    media_ctx.library_root = library
+    delta = {
+        "input_path": "a0.mkv",
+        "output_path": "linked/new/a0.mkv",
+        "sidecar_path": "linked/new/a0.srt",
+        "embedded_sidecar_path": "a0.srt",
+        "sidecar_id": "sidecar_new",
+    }
+
+    with pytest.raises(MediaActionError) as exc_info:
+        apply_media_action(
+            media_ctx, _atomic_entry(event_id="ev", action=action, target="a0", state_delta=delta)
+        )
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert list((tmp_path / "other").iterdir()) == []

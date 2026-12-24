@@ -707,3 +707,13 @@ def test_hierarchy_move_treats_a_dangling_link_as_occupied(tmp_path: Path, occup
     assert isinstance(exc_info.value.cause, FileExistsError)
     assert target.read_bytes() == b"target"
     assert (library / occupied).is_symlink()
+
+
+def test_hierarchy_move_refuses_a_folder(tmp_path: Path) -> None:
+    library, target = _library_with_target(tmp_path)
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply(library, _hierarchy_entry(("tv/S1", "S1")))
+
+    assert isinstance(exc_info.value.cause, IsADirectoryError)
+    assert target.read_bytes() == b"target"

@@ -21,6 +21,7 @@ from chaos_librarian.contract.materialization import (
     NetworkLagAction,
     ToolInvocation,
 )
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.replay_bundle import ExecutionMode
 from chaos_librarian.contract.run_sentinel import RunSentinelState
 from chaos_librarian.contract.scenario import (
@@ -702,8 +703,8 @@ def _wall_clock_slow_copy_start(
         initial_path = str(entry.state_delta["initial_path_at_start"])
         temp_path = str(entry.state_delta["temp_path"])
         final_path = str(entry.state_delta["final_path"])
-        src = state.phase_b.fs_ctx.library_root / initial_path
-        dst = state.phase_b.fs_ctx.library_root / temp_path
+        src = locate_under_library(Path(initial_path), state.phase_b.fs_ctx.library_root)
+        dst = locate_under_library(Path(temp_path), state.phase_b.fs_ctx.library_root)
         dst.parent.mkdir(parents=True, exist_ok=True)
         source_bytes = src.read_bytes()
         dst.touch(exist_ok=False)
@@ -743,7 +744,7 @@ def _wall_clock_slow_copy_commit(
     ):
         session = state.slow_copies.pop(entry.related_event_id)
         initial_path = state.slow_copy_initial_paths.pop(entry.related_event_id)
-        temp = state.phase_b.fs_ctx.library_root / session.temp_path
+        temp = locate_under_library(Path(session.temp_path), state.phase_b.fs_ctx.library_root)
         temp.parent.mkdir(parents=True, exist_ok=True)
         temp.write_bytes(session.source_bytes)
         promote_slow_copy(
@@ -942,7 +943,7 @@ def _grow_active_slow_copies(
             asset_id=session.asset_id,
         ):
             visible_size = _slow_copy_visible_size(session, logical_ns)
-            temp = library_root / session.temp_path
+            temp = locate_under_library(Path(session.temp_path), library_root)
             temp.parent.mkdir(parents=True, exist_ok=True)
             temp.write_bytes(session.source_bytes[:visible_size])
 

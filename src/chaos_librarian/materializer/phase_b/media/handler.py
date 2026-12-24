@@ -24,6 +24,7 @@ from typing import Final, Literal, cast
 from chaos_librarian.contract.journal import JournalEntry
 from chaos_librarian.contract.manifest import ManifestSidecar, ProbedMedia
 from chaos_librarian.contract.materialization import MediaAction, ToolInvocation
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.scenario import (
     AUDIO_CHANNEL_COUNTS_BY_NAME,
     Asset,
@@ -487,8 +488,8 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     ``manifest_build.augment_versions`` to drain.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
     temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     resolution = str(delta["resolution"])
     try:
@@ -533,8 +534,8 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
 def _apply_reencode_audio(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaAction:
     """Re-encode audio in place. from_channels is descriptive; -ac uses to_channels."""
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
     temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     to_channels_name = str(delta["to_channels"])
     try:
@@ -595,8 +596,8 @@ def _apply_remux_container(ctx: MediaPhaseBContext, entry: JournalEntry) -> Medi
     OSError from the unlink propagates (fail loud, #60).
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
     temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     argv = [
         "ffmpeg",
@@ -633,8 +634,8 @@ def _apply_edit_metadata(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaA
     deterministic across runs with otherwise-equal inputs.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
     temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     fields = delta["fields"]
     if not isinstance(fields, dict):
@@ -684,9 +685,11 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     must remain on disk for the next attempt.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    sidecar_disk_path = ctx.library_root / str(delta["embedded_sidecar_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    sidecar_disk_path = locate_under_library(
+        Path(str(delta["embedded_sidecar_path"])), ctx.library_root
+    )
     temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     container_ext = output_path.suffix.lstrip(".")
     try:
@@ -820,8 +823,8 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
     that metadata stream-specifier combination (#59).
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    sidecar_path = ctx.library_root / str(delta["sidecar_path"])
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    sidecar_path = locate_under_library(Path(str(delta["sidecar_path"])), ctx.library_root)
     temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     language = str(delta["language"])
     try:
@@ -892,7 +895,7 @@ def _apply_update_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     """
     delta = entry.state_delta
     sidecar_id = str(delta["sidecar_id"])
-    sidecar_path = ctx.library_root / str(delta["sidecar_path"])
+    sidecar_path = locate_under_library(Path(str(delta["sidecar_path"])), ctx.library_root)
     temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     sidecar = ctx.live_sidecars.get(sidecar_id)
     if sidecar is None:
@@ -1068,7 +1071,7 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     raw_body = delta.get("body")
     body_text = str(raw_body) if isinstance(raw_body, str) else None
     sidecar_path_str = str(delta["sidecar_path"])
-    sidecar_path = ctx.library_root / sidecar_path_str
+    sidecar_path = locate_under_library(Path(sidecar_path_str), ctx.library_root)
     temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     request = _CreateSidecarRequest(
         asset_id=asset_id,

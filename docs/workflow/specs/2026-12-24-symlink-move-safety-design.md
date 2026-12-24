@@ -28,6 +28,9 @@ without checking them, so they can go through a link or replace another asset.
 - A move fails when the link's target is outside the run directory, or when the
   destination is the link's own target, for single and hierarchy moves alike. The run
   then ends with the usual filesystem failure and its library is removed.
+- A move also fails when a folder is at the asset's path. A renamed folder would carry
+  links whose text does not fit the new location.
+- A hardlink to a symlinked asset links the file behind the symlink, not the symlink.
 
 Slow copies, remuxes and other events that write content are not link moves. As today,
 they leave a regular file at the linked asset's path and do not change the old target.
@@ -39,6 +42,14 @@ The planner changes only the moved asset's location, and the journal names only 
 asset. The materializer does the same: links that the event does not move are left
 alone, as an ordinary `mv` would leave them, and can then dangle inside the run
 directory. This is today's behavior. The manifest keeps the link's row and hash.
+
+### Folders of the files that events use
+
+Exclusive creation protects a file name, not the folders above it. Each event that
+writes, moves or removes a library file therefore resolves the folder of every path it
+uses, and fails when that folder is outside `library/`.
+This covers the filesystem, slow-copy, media, sidecar and corruption handlers in both
+`materialize` and `run`.
 
 ### Temporary and restored files
 
@@ -52,7 +63,9 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
   The scenario chooses that name and the journal records it, so an occupied name is a
   failure and not a rename.
 - `slow_copy_commit` in `materialize` renames only the file that its start created. If
-  another event has put something else at `temp_path`, the commit fails.
+  another event has put something else at `temp_path`, the commit fails. The check
+  compares type, size and modification time as well as the inode number, because a
+  filesystem can reuse the number.
 - Hierarchy temporary names and destinations count a dangling link as occupied.
 
 ### Failure model
@@ -73,10 +86,10 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
 
 1. For the thirteen move actions listed in the filesystem dispatcher, a moved link names
    the same target as before, or that target's new path when the event moves both.
-2. The two places that create links (synthesis and moves) leave their targets inside the
-   run directory; a move that cannot do so fails.
+2. The places that create links (synthesized symlinks and hardlinks, and moves) leave
+   their targets inside the run directory; a move that cannot do so fails.
 3. The content writers named above do not write through a link or replace another
-   asset through a temporary name.
+   asset through a temporary name, and use no folder outside `library/`.
 4. Tests cover shallower and deeper moves, episode swaps and season changes for
    series, `renumber_disc` for albums, moves of link and target together, and a link at
    a temporary name.
@@ -85,5 +98,6 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
 
 There is no schema, CLI or journal change. Existing run directories are not rewritten.
 Replaying a bundle with moved links gives corrected links. Scenarios in which
-a slow copy and another asset use the same `temp_path` now fail.
+a slow copy and another asset use the same `temp_path`, or in which an event names a path
+whose folder is outside `library/`, now fail.
 `docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.

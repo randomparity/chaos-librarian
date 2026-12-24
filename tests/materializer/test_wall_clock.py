@@ -41,6 +41,7 @@ from chaos_librarian.contract.materialization import (
     OracleHashAction,
     Outcome,
 )
+from chaos_librarian.contract.paths import PathContainmentError
 from chaos_librarian.contract.profiles import CorruptionProbeOutcome
 from chaos_librarian.contract.scenario import TimelineActionName
 from chaos_librarian.engine.journal_io import serialize_journal_bytes
@@ -1625,3 +1626,35 @@ def test_wall_clock_slow_copy_start_refuses_a_link_at_its_temp_path(tmp_path: Pa
     assert isinstance(exc_info.value.cause, FileExistsError)
     assert (folder / "other.mkv").read_bytes() == b"other"
     assert state.slow_copies == {}
+
+
+def test_wall_clock_slow_copy_start_refuses_a_folder_outside_the_library(tmp_path: Path) -> None:
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "file.mkv").write_bytes(b"source")
+    (tmp_path / "other").mkdir()
+    (library / "linked").symlink_to("../other")
+    entry = StartedJournalEntry(
+        schema_version=1,
+        event_id="copy_start",
+        scenario_id="sc",
+        run_id=uuid.UUID("12345678-1234-5678-1234-567812345678"),
+        logical_time_ns=0,
+        action=TimelineActionName.SLOW_COPY_START.value,
+        target_ids=["asset_main"],
+        state_delta={
+            "initial_path_at_start": "file.mkv",
+            "temp_path": "linked/file.part",
+            "final_path": "final.mkv",
+        },
+        phase=JournalPhase.STARTED,
+        temp_path="linked/file.part",
+    )
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        wall_clock._wall_clock_slow_copy_start(
+            _dispatch_state_with_library(library), entry, {"copy_start": 10}
+        )
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert list((tmp_path / "other").iterdir()) == []

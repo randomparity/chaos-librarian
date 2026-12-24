@@ -15,6 +15,7 @@ from chaos_librarian.contract.materialization import (
     CorruptionAction,
     ToolInvocation,
 )
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.profiles import CorruptionProbeOutcome
 from chaos_librarian.contract.scenario import TagCorruptionFlavor, TimelineActionName
 from chaos_librarian.materializer.errors import CorruptionActionError, ProbeParseError
@@ -363,8 +364,8 @@ def _paths_from_delta(ctx: CorruptionPhaseBContext, delta: dict[str, object]) ->
     return _PathPair(
         input_path_rel=input_path_rel,
         output_path_rel=output_path_rel,
-        input_path=ctx.library_root / input_path_rel,
-        output_path=ctx.library_root / output_path_rel,
+        input_path=locate_under_library(Path(input_path_rel), ctx.library_root),
+        output_path=locate_under_library(Path(output_path_rel), ctx.library_root),
     )
 
 
