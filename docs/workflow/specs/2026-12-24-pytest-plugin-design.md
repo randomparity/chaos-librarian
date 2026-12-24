@@ -34,7 +34,8 @@ The user guide and the container recipe belong to #283.
 ## Success
 
 1. A consumer project whose `conftest.py` has only the line in ADR 0020 runs a marked
-   test under `--strict-markers` and `-W error`, from any current directory. Importing
+   test under `--strict-markers` and `-W error` when pytest loads it as a top-level
+   `conftest.py`. The marker path does not depend on the current directory. Importing
    `chaos_library` in that `conftest.py` as well adds no warning.
 2. The temporary directory is gone after a passing test, a failing test, an invalid
    scenario and a missing media tool.
