@@ -47,15 +47,14 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
 
 Exclusive creation protects a file name, not the folders above it. Each event that
 writes, moves or removes a library file therefore resolves the folder of every path it
-uses, and fails when that folder is outside `library/`.
-This covers the filesystem, slow-copy, media, sidecar and corruption handlers in both
-`materialize` and `run`.
+uses, and fails when that folder is outside `library/`. This covers the filesystem,
+slow-copy, media, sidecar and corruption handlers in both `materialize` and `run`.
 
 ### Temporary and restored files
 
 - Each media, sidecar and corruption temporary file is created exclusively before it is
-  written. The first name tried is today's `<stem>.tmp.<seed><suffix>`. If anything has that name, including a dangling link, the next
-  numbered name is used.
+  written. The first name tried is today's `<stem>.tmp.<seed><suffix>`. If anything has
+  that name, including a dangling link, the next numbered name is used.
 - `add_file` writes a temporary file and renames it into place, so a link at the
   destination is replaced and its target is not written.
 - `slow_copy_start` creates its `temp_path` exclusively in both `materialize` and `run`.
@@ -66,9 +65,8 @@ This covers the filesystem, slow-copy, media, sidecar and corruption handlers in
   a known single-file container or image format is a failure.
 - A slow copy writes to and renames only the file that its start created, in both
   `materialize` and `run`. If another event has put something else at `temp_path`, the
-  next write or the commit fails. The check
-  compares type, size and modification time as well as the inode number, because a
-  filesystem can reuse the number.
+  next write or the commit fails. The check compares type, size and modification time as
+  well as the inode number, because a filesystem can reuse the number.
 - Hierarchy temporary names and destinations count a dangling link as occupied.
 
 ### Failure model
@@ -102,8 +100,12 @@ This covers the filesystem, slow-copy, media, sidecar and corruption handlers in
 ## Compatibility
 
 There is no schema, CLI or journal change. Existing run directories are not rewritten.
-Replaying a bundle with moved links gives corrected links. Scenarios in which
-a slow copy and another asset use the same `temp_path`, or in which an event names a path
-whose folder is outside `library/`, now fail. Recorded commands for image posters, embedded
-cover art and subtitle extraction have extra output options; the bytes are the same.
+Replaying a bundle with moved links gives corrected links. A scenario now fails when:
+
+- a slow copy and another asset use the same `temp_path`;
+- an event uses a path whose folder is outside `library/`, or moves a folder; or
+- ffmpeg must write a file whose extension is not a known single-file format.
+
+Recorded commands for image posters, embedded cover art and subtitle extraction have extra
+output options; the bytes are the same.
 `docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.
