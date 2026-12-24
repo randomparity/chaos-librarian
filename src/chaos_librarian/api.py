@@ -148,10 +148,12 @@ def step(run_dir: StrPath, *, count: int = 1) -> StepResult:
             finished (``SentinelInProgressError``).
         ReplayBundleInvalidError: ``replay.json`` cannot be read.
         StepUnsupportedModeError: The run was not written by ``plan``.
-        ScenarioTamperedError: The stored scenario changed after planning.
+        ScenarioTamperedError: The stored scenario changed after planning. If it no
+            longer parses, ``ScenarioLoadError`` is raised instead.
         JournalCorruptError: The stored journal does not match the scenario.
         MaterializationWriteError: The updated files cannot be written.
-        ValueError: ``count`` is less than 1.
+        ValueError: ``count`` is less than 1, or a stored file is not UTF-8.
+        OSError: A stored file cannot be read.
     """
     path = Path(run_dir)
     if verify_sentinel(path).state is RunSentinelState.IN_PROGRESS:
@@ -194,9 +196,11 @@ def materialize(scenario: StrPath, out: StrPath) -> LibraryRun:
 
     Raises:
         ScenarioLoadError: The scenario cannot be read or parsed.
-        MaterializationError: Base of every other failure, including
+        MaterializationError: Base of the other typed failures, including
             ``ScenarioValidationError``, ``CapabilityGateError`` (a media tool is
             missing) and ``MaterializationWriteError``.
+        OSError: A media file cannot be read or written, such as an unreadable
+            import asset.
     """
     run_dir = Path(out)
     artifacts = materialize_scenario(Path(scenario), run_dir)
@@ -217,7 +221,8 @@ def run(scenario: StrPath, out: StrPath, *, duration: str, speed: str = "1x") ->
     Raises:
         ValueError: ``duration`` or ``speed`` is invalid.
         ScenarioLoadError: The scenario cannot be read or parsed.
-        MaterializationError: Any other failure, as for ``materialize``.
+        MaterializationError: As for ``materialize``.
+        OSError: As for ``materialize``.
     """
     run_dir = Path(out)
     artifacts = run_wall_clock_scenario(Path(scenario), run_dir, duration=duration, speed=speed)
@@ -243,7 +248,10 @@ def compare(
     Raises:
         SentinelInvalidError: ``run_dir`` is not a run directory.
         AdapterInputError: Either input is invalid, or they are for different runs.
+        ValueError: ``mode`` is not a ``CompareMode`` value.
     """
+    # Untyped callers may pass the string, which the comparison would misread.
+    mode = CompareMode(mode)
     if not isinstance(observed, ObservedState):
         observed = load_observed_state(Path(observed))
     return compare_fixture_to_observed(load_fixture(Path(run_dir)), observed, mode=mode)

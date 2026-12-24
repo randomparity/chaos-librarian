@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -245,7 +246,18 @@ class TestCompare:
     def test_forwards_the_mode(self, tmp_path: Path) -> None:
         run = chaos_librarian.plan(SCENARIO, tmp_path / "run")
         report = run.compare(_observed(run), mode=CompareMode.IDENTITY_HISTORY)
-        assert report.mode is CompareMode.IDENTITY_HISTORY
+        assert not report.ok  # the observed state has no history
+
+    def test_mode_accepts_its_string_value(self, tmp_path: Path) -> None:
+        run = chaos_librarian.plan(SCENARIO, tmp_path / "run")
+        observed = _observed(run)
+        history: Any = "identity-history"
+        unknown: Any = "bogus"
+        assert run.compare(observed, mode=history) == run.compare(
+            observed, mode=CompareMode.IDENTITY_HISTORY
+        )
+        with pytest.raises(ValueError, match="bogus"):
+            run.compare(observed, mode=unknown)
 
     def test_unreadable_observed_state(self, tmp_path: Path) -> None:
         run = chaos_librarian.plan(SCENARIO, tmp_path / "run")

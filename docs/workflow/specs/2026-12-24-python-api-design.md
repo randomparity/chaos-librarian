@@ -54,8 +54,10 @@ The facade adds three exceptions, each a `ChaosLibrarianError`:
 
 It reuses `ScenarioValidationError` for a `plan` of an invalid scenario and
 `MaterializationWriteError` (`operation`, `path`, `cause`) for a failed write in
-`plan` or `step`. Other existing exceptions pass through. Bad `steps`, `count`,
-`duration` or `speed` values raise `ValueError` subclasses that are not exported.
+`plan` or `step`. Other existing exceptions pass through, including `OSError` for
+media files that cannot be read or written, and `ValueError` for run files that are
+not UTF-8. Bad `steps`, `count`, `duration`, `speed` or `mode` values raise
+`ValueError`.
 A missing or unreadable `scenario.yaml`, or an unreadable `journal.jsonl`, raises
 `OSError` from `step`, as today. A missing `journal.jsonl` still counts as empty.
 

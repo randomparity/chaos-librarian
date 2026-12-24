@@ -72,7 +72,8 @@ use the same path again.
 
 ## Errors
 
-Findings do not raise; check `report.ok`. Failures raise a `ChaosLibrarianError`:
+Findings do not raise; check `report.ok`. These failures raise a
+`ChaosLibrarianError`:
 
 | Exception | Cause |
 | --- | --- |
@@ -80,14 +81,18 @@ Findings do not raise; check `report.ok`. Failures raise a `ChaosLibrarianError`
 | `ScenarioValidationError` | The scenario is invalid. Read `validation_report`. |
 | `CapabilityGateError` | A media tool is missing or lacks a feature. |
 | `MaterializationWriteError` | Files cannot be written, or `out` already exists. |
-| `MaterializationError` | Base class of the three above and of every other media failure. |
+| `MaterializationError` | Base class of the three above and of the other typed media failures. |
 | `AdapterInputError` | `compare` got an invalid run or observed state, or their run ids differ. |
 | `SentinelInvalidError` | The directory is not a run directory. `SentinelInProgressError` is the case where `step` finds a run that never finished. |
-| `ScenarioTamperedError`, `JournalCorruptError`, `ReplayBundleInvalidError` | `step` found files changed since they were written. |
+| `ScenarioTamperedError`, `JournalCorruptError`, `ReplayBundleInvalidError` | `step` found files changed since they were written. A stored scenario that no longer parses raises `ScenarioLoadError`. |
 | `StepUnsupportedModeError` | `step` was given a run that `plan` did not write. |
 
-A bad `steps`, `count`, `duration` or `speed` raises `ValueError`. `step` raises
-`OSError` when `scenario.yaml` cannot be read.
+Two kinds of failure raise built-in exceptions instead:
+
+- `ValueError`: a bad `steps`, `count`, `duration`, `speed` or `mode`, or a stored
+  file that is not UTF-8 in `step`.
+- `OSError`: `materialize` or `run` cannot read or write a media file, or `step`
+  cannot read a stored file.
 
 ## What Is Supported
 
