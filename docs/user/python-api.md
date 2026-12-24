@@ -104,11 +104,10 @@ Two kinds of failure raise built-in exceptions instead:
 ## Trusted Input
 
 Use only scenarios and run directories that you or your team created. Validation
-rejects entity ids and library paths that would put a file outside the run directory,
-and every function that writes files validates the scenario first. The checks do not
-detect symlinks planted inside a run directory, which can still redirect a write, and
-they do not limit the time or disk space that a scenario uses. The CLI has the same
-limits.
+rejects entity ids that would put a report outside the run directory. The other checks
+catch mistakes and damage. They do not stop a hostile scenario or run directory from
+writing outside the run directory in another way, for example through symlinks. The CLI
+has the same limit.
 
 ## What Is Supported
 
