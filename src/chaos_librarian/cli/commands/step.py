@@ -19,6 +19,7 @@ from chaos_librarian.cli._envelope import (
     E_STEP_WRITE_FAILED,
     emit_cli_error,
     emit_cli_operation_error,
+    emit_failure,
 )
 from chaos_librarian.cli.app import app
 from chaos_librarian.contract.replay_bundle import ExecutionMode
@@ -28,7 +29,7 @@ from chaos_librarian.engine import (
     SentinelInvalidError,
     StepResult,
 )
-from chaos_librarian.materializer import MaterializationWriteError
+from chaos_librarian.materializer import MaterializationWriteError, ScenarioValidationError
 
 
 @app.command()
@@ -73,6 +74,9 @@ def step(
             details={"recorded_run_id": exc.recorded, "recomputed_run_id": exc.recomputed},
         )
         raise typer.Exit(code=7) from exc
+    except ScenarioValidationError as exc:
+        emit_failure(exc.validation_report, json_output=json_output)
+        raise typer.Exit(code=3) from exc
     except JournalCorruptError as exc:
         emit_cli_error(
             error_code=E_JOURNAL_CORRUPT,

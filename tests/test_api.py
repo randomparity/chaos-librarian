@@ -36,6 +36,8 @@ from chaos_librarian import (
     api,
 )
 from chaos_librarian.cli.app import app
+from chaos_librarian.validation.codes import E_FIELD_LITERAL, E_ID_UNSAFE
+from tests.support.stored_runs import replace_stored_scenario
 
 SCENARIOS = Path(__file__).parent / "fixtures" / "scenarios"
 SCENARIO = SCENARIOS / "identity-move-rename.yaml"  # two timeline events
@@ -206,6 +208,25 @@ class TestStep:
             chaos_librarian.step(run.run_dir)
         assert _tree(run.run_dir) == before
 
+    @pytest.mark.parametrize(
+        ("old", "new", "code"),
+        [
+            ("- id: variant_hd\n", "- id: ../../../escaped\n", E_ID_UNSAFE),
+            ("schema_version: 37\n", "schema_version: 36\n", E_FIELD_LITERAL),
+        ],
+    )
+    def test_invalid_stored_scenario_writes_nothing(
+        self, tmp_path: Path, old: str, new: str, code: str
+    ) -> None:
+        """A run planned by an older version can hold a scenario that is refused now."""
+        run = chaos_librarian.plan(SCENARIO, tmp_path / "run", steps=0)
+        replace_stored_scenario(run.run_dir, old, new)
+        before = _tree(tmp_path)
+        with pytest.raises(ScenarioValidationError) as caught:
+            chaos_librarian.step(run.run_dir)
+        assert [issue.code for issue in caught.value.validation_report.issues] == [code]
+        assert _tree(tmp_path) == before
+
     def test_missing_replay_bundle_names_the_file(self, tmp_path: Path) -> None:
         run = chaos_librarian.plan(SCENARIO, tmp_path / "run", steps=0)
         (run.run_dir / "replay.json").unlink()
@@ -225,6 +246,24 @@ class TestStep:
             chaos_librarian.step(run.run_dir)
         assert caught.value.operation == "append_step"
         assert str(caught.value.cause) == "disk full"
+
+
+@pytest.mark.parametrize("entity_id", ["../../../escaped", "{tmp}/absolute", "nested/id", ".."])
+@pytest.mark.parametrize("command", ["plan", "materialize", "run"])
+def test_unsafe_entity_id_writes_nothing(tmp_path: Path, command: str, entity_id: str) -> None:
+    """Report files are named after ids, so no command may start with an unsafe one."""
+    scenario = tmp_path / "scenario.yaml"
+    text = SCENARIO.read_text()
+    scenario.write_text(
+        text.replace("- id: variant_hd\n", f"- id: {entity_id.format(tmp=tmp_path)}\n")
+    )
+    before = _tree(tmp_path)
+    options = {"duration": "1s"} if command == "run" else {}
+    with pytest.raises(ScenarioValidationError) as caught:
+        getattr(chaos_librarian, command)(scenario, tmp_path / "parent" / "run", **options)
+    assert [issue.code for issue in caught.value.validation_report.issues] == [E_ID_UNSAFE]
+    assert _tree(tmp_path) == before
+    assert not (tmp_path / "parent").exists()
 
 
 class TestCompare:

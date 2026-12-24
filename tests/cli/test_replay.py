@@ -50,6 +50,7 @@ from chaos_librarian.materializer.content.synthesis import MaterializeAssetResul
 from chaos_librarian.materializer.errors import FilesystemActionError, ToolFailedError
 from chaos_librarian.persistence.atomic import canonical_json
 from chaos_librarian.validation import prepare_run_input, run_validation
+from tests.support.stored_runs import replace_stored_scenario
 
 runner = CliRunner()
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "scenarios"
@@ -583,6 +584,21 @@ class TestReplayRunBundles:
         )
         assert result.exit_code == 6
         assert json.loads(result.stderr)["error_code"] == E_REPLAY_DIVERGENCE
+
+    @pytest.mark.parametrize("mode", ["plan", "run"])
+    def test_replay_rejects_unsafe_entity_id(self, tmp_path: Path, mode: str) -> None:
+        """A bundle is input from another author, so its ids get the same check."""
+        source = (
+            _make_full_fixture(tmp_path) if mode == "plan" else _make_wall_clock_fixture(tmp_path)
+        )
+        replace_stored_scenario(source, "- id: variant_hd\n", "- id: ../../../escaped\n")
+        before = sorted(tmp_path.rglob("*"))
+        result = runner.invoke(
+            app, ["replay", str(source / "replay.json"), "--out", str(tmp_path / "out"), "--json"]
+        )
+        assert result.exit_code == 6
+        assert "E_ID_UNSAFE" in json.loads(result.stderr)["message"]
+        assert sorted(tmp_path.rglob("*")) == before
 
     def test_replay_rejects_run_bundle_prefix_past_timeline(self, tmp_path: Path) -> None:
         run_dir = _make_wall_clock_fixture(tmp_path, applied_events=999)

@@ -18,6 +18,8 @@ from chaos_librarian.contract.replay_bundle import (
     PlanOnlyReplayBundle,
 )
 from chaos_librarian.contract.run_sentinel import RunSentinel, RunSentinelState
+from chaos_librarian.contract.validation import ValidationReport
+from tests.support.stored_runs import replace_stored_scenario
 
 runner = CliRunner()
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "scenarios"
@@ -187,6 +189,20 @@ class TestStepErrors:
         assert result.exit_code == 7
         payload = json.loads(result.stderr)
         assert payload["error_code"] == "E_SENTINEL_IN_PROGRESS"
+
+    def test_invalid_stored_scenario_prints_the_report(self, tmp_path: Path) -> None:
+        """Same exit code and output as ``plan``, so the user sees which id to change."""
+        out = _make_paused(tmp_path)
+        replace_stored_scenario(out, "- id: variant_hd\n", "- id: ../../../escaped\n")
+
+        result = runner.invoke(app, ["step", str(out), "--json"])
+
+        assert result.exit_code == 3
+        report = ValidationReport.model_validate_json(result.stdout)
+        assert [issue.code for issue in report.issues] == ["E_ID_UNSAFE"]
+        human = runner.invoke(app, ["step", str(out)])
+        assert human.exit_code == 3
+        assert "E_ID_UNSAFE" in human.stdout + human.stderr
 
     def test_step_refuses_materialized_run_dir_with_structured_json(self, tmp_path: Path) -> None:
         out = _make_paused(tmp_path)

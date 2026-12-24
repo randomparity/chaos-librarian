@@ -16,6 +16,15 @@ with `docs/user/scenario-authoring.md` and the JSON Schema artifact.
 Keep all scenario paths under `<run-dir>/library/`. Avoid absolute paths,
 `..` traversal, and symlink escapes.
 
+## `E_ID_UNSAFE`
+
+Report files are named after entity ids, so each id must be safe as one file name.
+Rename the id at the reported path, and every timeline `target` that uses it. The
+rule is in [Scenario authoring](scenario-authoring.md#entity-ids).
+
+An older version accepted these ids. A run directory or replay bundle that holds one
+can no longer be stepped or replayed: fix the scenario and plan it again.
+
 ## `E_LIFECYCLE_INVALID`
 
 Check event ordering for `add_file`, `delete_file`, `move_asset`, and
