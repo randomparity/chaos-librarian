@@ -20,9 +20,10 @@ ignores it.
   rules, which look at the raw tree, skip a value that the engine then uses. Bytes that
   are not UTF-8 stay as they are and fail the shape check.
 - `api.step` calls the engine's tamper check, then raises `ScenarioValidationError` if
-  the stored scenario's report is not `ok`, then calls `step_fixture`. The check is
-  before `step_fixture` because that function parses the scenario and would fail with
-  an untyped error on one that no longer fits the model. `step_fixture` keeps its own
+  the stored scenario's report is not `ok`, then calls `step_fixture`. It is not
+  after `step_fixture`, which would fail with an untyped error on a scenario that no
+  longer fits the model, and not inside it, because the exception belongs to the
+  materializer, which imports the engine. `step_fixture` keeps its own
   tamper check. `verify_scenario_integrity` becomes public in the engine for this.
 - The `step` command prints the validation report and exits 3, as `plan` does.
 
