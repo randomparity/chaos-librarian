@@ -1,0 +1,79 @@
+# Symlink moves and safe temporary files
+
+Issue: #287. Governing record: [ADR 0006](../../adr/0006-symlink-entity-policy.md),
+decisions 1 and 4: links are relative, and no link points outside the run directory.
+
+## Problem
+
+A symlinked asset holds link text that is relative to its own folder. A move renames
+the link and keeps the text, so at another folder depth the link points somewhere else.
+Hierarchy moves have a second fault: they resolve the source path, so they move the
+file behind the link and leave the link. Later writes reuse predictable temporary names
+without checking them, so they can go through a link or replace another asset.
+
+## Scope
+
+### Moving a link
+
+- A target is the path the link names, one level, read before the event. A link to a
+  link stays a link to that link.
+- `move_asset`, `rename_file`, `archive_file` and `move_between_roots`: when the link
+  text is still correct at the destination, the link is renamed as before. Otherwise
+  the old link is removed and a link with the new relative text is created at the
+  destination. A file already at the destination is replaced, as in an ordinary move.
+- Hierarchy moves act on the directory entry, not on what it resolves to. When the same
+  event also moves the target, the link gets the target's new path. This includes swaps.
+- A move fails when the link's target is outside the run directory, or when the
+  destination is the link's own target. The run then ends with the usual filesystem
+  failure and its library is removed.
+
+### Moving the file a link points at
+
+The planner changes only the moved asset's location, and the journal names only that
+asset. The materializer does the same: links that the event does not move are left
+alone, as an ordinary `mv` would leave them, and can then dangle inside the run
+directory. This is today's behavior. The manifest keeps the link's row and hash.
+
+### Temporary and restored files
+
+- Each media, sidecar and corruption temporary file is created exclusively before it is
+  written. The first name tried is today's `<stem>.tmp.<seed><suffix>`, so recorded
+  commands do not change. If anything has that name, including a dangling link, the next
+  numbered name is used.
+- `add_file` writes a temporary file and renames it into place, so a link at the
+  destination is replaced and its target is not written.
+- `slow_copy_start` creates its `temp_path` exclusively in both `materialize` and `run`.
+  The scenario chooses that name and the journal records it, so an occupied name is a
+  failure and not a rename.
+- Hierarchy temporary names and destinations count a dangling link as occupied.
+
+### Failure model
+
+- **Actors and deployments:** one process per run, on Linux or macOS, with a trusted
+  scenario. CI and developer machines.
+- **Covered:** timeline events that move links, targets or both; names that are already
+  taken by an asset or link of the same run.
+- **Accepted:** `touch_mtime` and the permission events change metadata of the file a
+  link points at, inside `library/` only, as `touch` and `chmod` do. They write no
+  content. A crash between removing and creating a link leaves a run without a success
+  sentinel; recovery is a new run.
+- **Out of scope:** links planted between commands or by another process (#274);
+  dangling links as a scenario feature (#195).
+
+## Success
+
+1. For the thirteen move actions listed in the filesystem dispatcher, a moved link names
+   the same target as before, or that target's new path when the event moves both.
+2. The two places that create links (synthesis and moves) leave their targets inside the
+   run directory; a move that cannot do so fails.
+3. The content writers named above do not write through a link or replace another
+   asset through a temporary name.
+4. Tests cover shallower and deeper moves, series and album renames, moves of link and
+   target together, and a link at a temporary name.
+
+## Compatibility
+
+There is no schema, CLI or journal change. Existing run directories are not rewritten.
+Replaying a bundle with moved links gives corrected links. Scenarios that relied on
+`slow_copy_start` overwriting another file at `temp_path` now fail.
+`docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.
