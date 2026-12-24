@@ -41,6 +41,7 @@ USER_DOCS = [
     "user/run-artifacts.md",
     "user/integration.md",
     "user/python-api.md",
+    "user/pytest.md",
     "user/troubleshooting.md",
 ]
 
@@ -150,6 +151,14 @@ def test_docs_index_links_to_user_developer_and_contract_guides() -> None:
 
     for relative_path in expected_paths:
         assert f"]({relative_path})" in text, relative_path
+
+
+def test_pytest_guide_is_linked_and_current() -> None:
+    assert "](docs/user/pytest.md)" in _read(README)
+    assert "](pytest.md)" in _read(DOCS / "user" / "python-api.md")
+
+    guide = _read(DOCS / "user" / "pytest.md")
+    assert f'"schema_version": {OBSERVED_STATE_SCHEMA_VERSION}' in guide
 
 
 def test_contract_cli_reference_matches_current_cli_surface() -> None:

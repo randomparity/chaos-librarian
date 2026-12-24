@@ -13,6 +13,7 @@ changing Chaos Librarian itself.
 - [Run artifacts](user/run-artifacts.md)
 - [Integration](user/integration.md)
 - [Python API](user/python-api.md)
+- [Pytest plugin](user/pytest.md)
 - [Troubleshooting](user/troubleshooting.md)
 
 ## Developer Guides
