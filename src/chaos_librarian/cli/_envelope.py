@@ -85,8 +85,8 @@ def emit_cli_error(
     originating exception's payload. Both JSON and human-format output
     are written to stderr.
 
-    Carve-out: ``validate --json`` and ``plan --json`` on a shape-invalid
-    scenario emit a ``ValidationReport`` (with ``ok: false``) on stdout
+    Carve-out: ``validate --json``, ``plan --json`` and ``step --json`` on an
+    invalid scenario emit a ``ValidationReport`` (with ``ok: false``) on stdout
     rather than this envelope. The report is structured output describing
     the scenario, not a message about an error condition — agents that
     request ``--json`` from those commands are asking for the report,

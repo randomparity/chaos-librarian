@@ -35,6 +35,7 @@ from chaos_librarian.engine import (
     append_step,
     run_plan,
     step_fixture,
+    verify_scenario_integrity,
     verify_sentinel,
     write_fixture,
 )
@@ -151,6 +152,8 @@ def step(run_dir: StrPath, *, count: int = 1) -> StepResult:
         StepUnsupportedModeError: The run was not written by ``plan``.
         ScenarioTamperedError: The stored scenario changed after planning. If it no
             longer parses, ``ScenarioLoadError`` is raised instead.
+        ScenarioValidationError: The stored scenario is invalid, for example because an
+            older version planned it; see ``validation_report``. Nothing is written.
         JournalCorruptError: The stored journal does not match the scenario.
         MaterializationWriteError: The updated files cannot be written.
         ValueError: ``count`` is less than 1, or a stored file is not UTF-8.
@@ -161,10 +164,16 @@ def step(run_dir: StrPath, *, count: int = 1) -> StepResult:
         raise SentinelInProgressError(
             f"sentinel state is in_progress; clean the run-dir before stepping: {path}"
         )
-    _require_plan_only(path / "replay.json")
+    bundle = _require_plan_only(path / "replay.json")
     prepared_input = prepare_replay_input_from_bytes(
         scenario_bytes=(path / "scenario.yaml").read_bytes(), source_label=f"step:{path}"
     )
+    verify_scenario_integrity(prepared_input.run_input.raw_bytes, bundle)
+    if not prepared_input.validation_report.ok:
+        raise ScenarioValidationError(
+            "stored scenario failed semantic validation; refusing to step",
+            validation_report=prepared_input.validation_report,
+        )
     result = step_fixture(path, n_steps=count, prepared_input=prepared_input)
     try:
         append_step(
@@ -179,13 +188,14 @@ def step(run_dir: StrPath, *, count: int = 1) -> StepResult:
     return result
 
 
-def _require_plan_only(bundle_path: Path) -> None:
+def _require_plan_only(bundle_path: Path) -> PlanOnlyReplayBundle:
     try:
         bundle = _REPLAY_BUNDLE_ADAPTER.validate_json(bundle_path.read_bytes())
     except (OSError, ValidationError) as exc:
         raise ReplayBundleInvalidError(path=bundle_path, cause=exc) from exc
     if not isinstance(bundle, PlanOnlyReplayBundle):
         raise StepUnsupportedModeError(bundle.execution_mode)
+    return bundle
 
 
 def materialize(scenario: StrPath, out: StrPath) -> LibraryRun:

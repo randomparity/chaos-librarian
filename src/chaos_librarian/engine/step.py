@@ -134,7 +134,7 @@ def step_fixture(
             recorded=str(bundle.run_id),
             recomputed="prepared-input-mismatch",
         )
-    _verify_scenario_integrity(scenario_bytes, bundle)
+    verify_scenario_integrity(scenario_bytes, bundle)
 
     existing_journal = _parse_journal(run_dir / "journal.jsonl")
     run_input = prepared_input.run_input
@@ -241,7 +241,8 @@ def verify_sentinel(run_dir: Path) -> RunSentinel:
         raise SentinelInvalidError(f"sentinel unparseable: {exc}") from exc
 
 
-def _verify_scenario_integrity(scenario_bytes: bytes, bundle: PlanOnlyReplayBundle) -> None:
+def verify_scenario_integrity(scenario_bytes: bytes, bundle: PlanOnlyReplayBundle) -> None:
+    """Raise ``ScenarioTamperedError`` unless the scenario matches the bundle's run id."""
     content_hash = hashlib.sha256(scenario_bytes).hexdigest()
     recomputed = compute_plan_only_run_id(content_hash, bundle.resolved_seed)
     if recomputed != bundle.run_id:
