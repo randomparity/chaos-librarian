@@ -26,8 +26,8 @@ without checking them, so they can go through a link or replace another asset.
 - Links, targets and the run directory are compared in one resolved spelling, so an
   output path that itself goes through a symlink works.
 - A move fails when the link's target is outside the run directory, or when the
-  destination is the link's own target, for single and hierarchy moves alike. The run then ends with the usual filesystem
-  failure and its library is removed.
+  destination is the link's own target, for single and hierarchy moves alike. The run
+  then ends with the usual filesystem failure and its library is removed.
 
 Slow copies, remuxes and other events that write content are not link moves. As today,
 they leave a regular file at the linked asset's path and do not change the old target.
@@ -51,6 +51,8 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
 - `slow_copy_start` creates its `temp_path` exclusively in both `materialize` and `run`.
   The scenario chooses that name and the journal records it, so an occupied name is a
   failure and not a rename.
+- `slow_copy_commit` in `materialize` renames only the file that its start created. If
+  another event has put something else at `temp_path`, the commit fails.
 - Hierarchy temporary names and destinations count a dangling link as occupied.
 
 ### Failure model
@@ -63,8 +65,9 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
   link points at, inside `library/` only, as `touch` and `chmod` do. They write no
   content. A crash between removing and creating a link leaves a run without a success
   sentinel; recovery is a new run.
-- **Out of scope:** links planted between commands or by another process (#274);
-  dangling links as a scenario feature (#195).
+- **Assumed:** no other process changes the run directory during a command.
+- **Out of scope:** links planted between commands (#274); dangling links as a scenario
+  feature (#195).
 
 ## Success
 
@@ -80,6 +83,6 @@ directory. This is today's behavior. The manifest keeps the link's row and hash.
 ## Compatibility
 
 There is no schema, CLI or journal change. Existing run directories are not rewritten.
-Replaying a bundle with moved links gives corrected links. Scenarios that relied on
-`slow_copy_start` overwriting another file at `temp_path` now fail.
+Replaying a bundle with moved links gives corrected links. Scenarios in
+which a slow copy and another asset use the same `temp_path` now fail.
 `docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.
