@@ -29,19 +29,35 @@ because `ObservedState` requires it.
 
 `plan`, `materialize` and `run` share one rule for `out`: it must not exist, and
 missing parents are created. The CLI keeps its stricter check that the parent exists.
+A failed `materialize` leaves `out` for diagnosis, and a failed `run` can leave
+`.<name>.staging` beside it; either must be removed before a retry, as with the CLI.
+
+### Supported names
+
+`chaos_librarian.__all__` holds exactly these names, and a test compares the set:
+
+- `__version__`, `plan`, `step`, `materialize`, `run`, `compare`, `LibraryRun`
+- `StepResult`, `Manifest`, `ObservedState`, `DivergenceReport`, `CompareMode`
+- `ChaosLibrarianError`, `ScenarioLoadError`, `ScenarioValidationError`,
+  `MaterializationError`, `MaterializationWriteError`, `CapabilityGateError`,
+  `AdapterInputError`, `SentinelInvalidError`, `SentinelInProgressError`,
+  `ScenarioTamperedError`, `JournalCorruptError`, `ReplayBundleInvalidError`,
+  `StepUnsupportedModeError`
 
 ### Errors
 
-The facade adds four exceptions, each a `ChaosLibrarianError`:
+The facade adds three exceptions, each a `ChaosLibrarianError`:
 
 - `SentinelInProgressError`, a `SentinelInvalidError`: the run never finished.
 - `ReplayBundleInvalidError` (`path`, `cause`): `replay.json` is unreadable.
 - `StepUnsupportedModeError` (`execution_mode`): the run is not plan-only.
-- `RunWriteError` (`operation`, `path`, `cause`): `plan` or `step` could not write.
 
-It reuses `ScenarioValidationError` for a `plan` of an invalid scenario. Other
-existing exceptions pass through. A missing or unreadable `scenario.yaml` or
-`journal.jsonl` inside a run directory raises `OSError` from `step`, as today.
+It reuses `ScenarioValidationError` for a `plan` of an invalid scenario and
+`MaterializationWriteError` (`operation`, `path`, `cause`) for a failed write in
+`plan` or `step`. Other existing exceptions pass through. Bad `steps`, `count`,
+`duration` or `speed` values raise `ValueError` subclasses that are not exported.
+A missing or unreadable `scenario.yaml`, or an unreadable `journal.jsonl`, raises
+`OSError` from `step`, as today. A missing `journal.jsonl` still counts as empty.
 
 ### CLI
 
@@ -67,8 +83,9 @@ commands keep only argument handling, error mapping and output.
 
 The unit suite and schema check passed at all four lower bounds together and the
 unit suite passed at the newest releases (Python 3.13, commit 5bcae43). Dependabot
-needs no change: for the existing dev ranges it already updates `uv.lock` and leaves
-the range alone (commit 5bcae43, ruff and pytest).
+needs no change for releases inside a range: for the existing dev ranges it updates
+`uv.lock` and leaves the range alone (commit 5bcae43, ruff and pytest). Raising an
+upper bound needs the suite run at the new version.
 
 ### Failure model
 
