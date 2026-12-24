@@ -1,8 +1,9 @@
 # Python API
 
 Use the Python API to create a library and check a consumer from a test, without
-running the CLI in a subprocess. [Integration](integration.md) explains what a
-consumer exports and which comparison mode to choose.
+running the CLI in a subprocess. With pytest, the [plugin](pytest.md) does the setup and
+cleanup. [Integration](integration.md) explains what a consumer exports and which
+comparison mode to choose.
 
 ## Example
 
@@ -112,8 +113,7 @@ has the same limit.
 ## What Is Supported
 
 The supported names are those in `chaos_librarian.__all__`. Import them from
-`chaos_librarian`. The one supported submodule is `chaos_librarian.testing`, an opt-in
-pytest plugin. It needs the `testing` extra, and a top-level `conftest.py` enables it with
-`pytest_plugins = ["chaos_librarian.testing"]`. Every other submodule is internal and can
-change without notice. The package includes type information. Data models follow the
+`chaos_librarian`. The one supported submodule is `chaos_librarian.testing`, the opt-in
+[pytest plugin](pytest.md). Every other submodule is internal and can change without
+notice. The package includes type information. Data models follow the
 [schema versions](../contract/schema-reference.md).
