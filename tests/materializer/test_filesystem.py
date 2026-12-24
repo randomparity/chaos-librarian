@@ -9,17 +9,21 @@ future engine-only events do not crash phase B.
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 from pathlib import Path
 
 import pytest
 
 from chaos_librarian.contract.journal import JournalEntry
 from chaos_librarian.contract.materialization import FilesystemAction
+from chaos_librarian.contract.paths import PathContainmentError
 from chaos_librarian.contract.scenario import Asset, Scenario, TimelineActionName
 from chaos_librarian.materializer.errors import FilesystemActionError
 from chaos_librarian.materializer.phase_b import filesystem as filesystem_module
 from chaos_librarian.materializer.phase_b.filesystem import (
     apply_filesystem_action,
+    file_identity,
     make_filesystem_phase_b_context,
 )
 from chaos_librarian.topology import iter_asset_contexts
@@ -664,3 +668,331 @@ def test_apply_oserror_wraps_into_filesystem_action_error(tmp_path: Path) -> Non
     assert err.payload["errno"] == 2
     assert err.payload["action"] == "move_asset"
     assert err.payload["event_id"] == "move_missing"
+
+
+def _library_with_link(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Return ``(library, target, link)`` with the link one folder deep."""
+    library = tmp_path / "run" / "library"
+    (library / "originals").mkdir(parents=True)
+    (library / "movies-hd").mkdir()
+    target = library / "originals" / "target.mkv"
+    target.write_bytes(b"target")
+    link = library / "movies-hd" / "link.mkv"
+    link.symlink_to("../originals/target.mkv")
+    return library, target, link
+
+
+def _move_link(library: Path, to_path: str, action: TimelineActionName) -> None:
+    entry = _atomic_entry(
+        event_id="move_001",
+        action=action,
+        target="asset_hd_main",
+        state_delta={"from_path": "movies-hd/link.mkv", "to_path": to_path},
+    )
+    _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.MOVE_ASSET,
+        TimelineActionName.RENAME_FILE,
+        TimelineActionName.ARCHIVE_FILE,
+        TimelineActionName.MOVE_BETWEEN_ROOTS,
+    ],
+)
+@pytest.mark.parametrize(
+    ("to_path", "link_text"),
+    [
+        pytest.param("link.mkv", "originals/target.mkv", id="shallower"),
+        pytest.param("a/b/c/link.mkv", "../../../originals/target.mkv", id="deeper"),
+        pytest.param("movies-hd/new.mkv", "../originals/target.mkv", id="same-folder"),
+        pytest.param("originals/link.mkv", "target.mkv", id="beside-target"),
+    ],
+)
+def test_moved_link_keeps_its_target(
+    tmp_path: Path, action: TimelineActionName, to_path: str, link_text: str
+) -> None:
+    """WHY: link text is relative to the link's folder, so a move must recompute it."""
+    library, target, link = _library_with_link(tmp_path)
+
+    _move_link(library, to_path, action)
+
+    moved = library / to_path
+    assert not link.is_symlink()
+    assert moved.is_symlink()
+    assert str(moved.readlink()) == link_text
+    assert moved.resolve() == target.resolve()
+    assert target.read_bytes() == b"target"
+
+
+def test_moved_link_replaces_a_file_at_the_destination(tmp_path: Path) -> None:
+    library, target, _ = _library_with_link(tmp_path)
+    occupied = library / "occupied.mkv"
+    occupied.write_bytes(b"occupied")
+
+    _move_link(library, "occupied.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert occupied.resolve() == target.resolve()
+    assert target.read_bytes() == b"target"
+
+
+def test_link_cannot_replace_its_own_target(tmp_path: Path) -> None:
+    library, target, link = _library_with_link(tmp_path)
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _move_link(library, "originals/target.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert target.read_bytes() == b"target"
+    assert link.resolve() == target.resolve()
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_link_with_a_target_outside_the_run_directory_is_not_moved(
+    tmp_path: Path, absolute: bool
+) -> None:
+    library, _, link = _library_with_link(tmp_path)
+    outside = tmp_path / "outside.mkv"
+    outside.write_bytes(b"outside")
+    link.unlink()
+    link.symlink_to(outside if absolute else "../../../outside.mkv")
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _move_link(library, "a/b/link.mkv", TimelineActionName.MOVE_ASSET)
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert link.is_symlink()
+    assert not (library / "a/b/link.mkv").is_symlink()
+
+
+def test_moving_a_target_leaves_its_link_alone(tmp_path: Path) -> None:
+    """WHY: the journal names only the moved asset, so nothing else may change."""
+    library, target, link = _library_with_link(tmp_path)
+    entry = _atomic_entry(
+        event_id="move_001",
+        action=TimelineActionName.MOVE_ASSET,
+        target="asset_hd_main",
+        state_delta={"from_path": "originals/target.mkv", "to_path": "elsewhere/target.mkv"},
+    )
+
+    _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert not target.exists()
+    assert str(link.readlink()) == "../originals/target.mkv"
+    assert (library / "elsewhere/target.mkv").read_bytes() == b"target"
+
+
+def test_add_file_replaces_a_link_without_writing_its_target(tmp_path: Path) -> None:
+    library, target, link = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    journal = [
+        _atomic_entry(
+            event_id="delete_001",
+            action=TimelineActionName.DELETE_FILE,
+            target="asset_hd_main",
+            state_delta={"removed_path": "movies-hd/main.mkv"},
+        ),
+        _atomic_entry(
+            event_id="add_001",
+            action=TimelineActionName.ADD_FILE,
+            target="asset_hd_main",
+            state_delta={"added_path": "movies-hd/link.mkv"},
+        ),
+    ]
+
+    _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"main"
+    assert target.read_bytes() == b"target"
+    assert [path.name for path in (library / "movies-hd").iterdir()] == ["link.mkv"]
+
+
+@pytest.mark.parametrize("temp_path", ["movies-hd/link.mkv", "originals/target.mkv"])
+def test_slow_copy_start_refuses_a_temp_path_already_taken(tmp_path: Path, temp_path: str) -> None:
+    library, target, _ = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    entry = _started_entry(
+        event_id="copy_001",
+        target="asset_hd_main",
+        temp_path=temp_path,
+        state_delta={
+            "initial_path_at_start": "movies-hd/main.mkv",
+            "temp_path": temp_path,
+            "final_path": "movies-hd/final.mkv",
+        },
+    )
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert target.read_bytes() == b"target"
+
+
+def test_slow_copy_commit_refuses_a_replaced_staged_file(tmp_path: Path) -> None:
+    """WHY: the commit renames whatever is at ``temp_path``; a link moved there in the
+    meantime would be renamed again without a corrected target."""
+    library, target, link = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    staged = "movies-hd/main.part"
+    journal = [
+        _started_entry(
+            event_id="copy_001",
+            target="asset_hd_main",
+            temp_path=staged,
+            state_delta={
+                "initial_path_at_start": "movies-hd/main.mkv",
+                "temp_path": staged,
+                "final_path": "a/b/final.mkv",
+            },
+        ),
+        _atomic_entry(
+            event_id="move_001",
+            action=TimelineActionName.MOVE_ASSET,
+            target="asset_link",
+            state_delta={"from_path": "movies-hd/link.mkv", "to_path": staged},
+        ),
+        _committed_entry(
+            event_id="copy_002",
+            target="asset_hd_main",
+            related_event_id="copy_001",
+            state_delta={"final_path": "a/b/final.mkv"},
+        ),
+    ]
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert exc_info.value.event_id == "copy_002"
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert not link.is_symlink()
+    assert (library / staged).resolve() == target.resolve()
+    assert not (library / "a/b/final.mkv").is_symlink()
+
+
+def test_move_refuses_a_folder(tmp_path: Path) -> None:
+    """WHY: links inside a renamed folder would keep text that is wrong at the new depth."""
+    library, target, link = _library_with_link(tmp_path)
+    entry = _atomic_entry(
+        event_id="move_001",
+        action=TimelineActionName.MOVE_ASSET,
+        target="asset_link",
+        state_delta={"from_path": "movies-hd", "to_path": "a/b/movies-hd"},
+    )
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, IsADirectoryError)
+    assert link.resolve() == target.resolve()
+
+
+def _linked_folder(library: Path) -> Path:
+    other = library.parent / "other"
+    other.mkdir()
+    (library / "linked").symlink_to("../other")
+    return other
+
+
+def test_add_file_refuses_a_folder_outside_the_library(tmp_path: Path) -> None:
+    library, _, _ = _library_with_link(tmp_path)
+    other = _linked_folder(library)
+    journal = [
+        _atomic_entry(
+            event_id="delete_001",
+            action=TimelineActionName.DELETE_FILE,
+            target="asset_hd_main",
+            state_delta={"removed_path": "originals/target.mkv"},
+        ),
+        _atomic_entry(
+            event_id="add_001",
+            action=TimelineActionName.ADD_FILE,
+            target="asset_hd_main",
+            state_delta={"added_path": "linked/main.mkv"},
+        ),
+    ]
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert list(other.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "action", [TimelineActionName.DELETE_FILE, TimelineActionName.REMOVE_SIDECAR]
+)
+def test_removal_refuses_a_folder_outside_the_library(
+    tmp_path: Path, action: TimelineActionName
+) -> None:
+    library, _, _ = _library_with_link(tmp_path)
+    kept = _linked_folder(library) / "kept.mkv"
+    kept.write_bytes(b"kept")
+    entry = _atomic_entry(
+        event_id="delete_001",
+        action=action,
+        target="asset_hd_main",
+        state_delta={
+            "removed_path": "linked/kept.mkv",
+            "removed_sidecar_path": "linked/kept.mkv",
+        },
+    )
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert kept.read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize(
+    ("temp_path", "final_path"),
+    [("linked/main.part", "final.mkv"), ("main.part", "linked/final.mkv")],
+)
+def test_slow_copy_refuses_a_folder_outside_the_library(
+    tmp_path: Path, temp_path: str, final_path: str
+) -> None:
+    library, _, _ = _library_with_link(tmp_path)
+    other = _linked_folder(library)
+    journal = [
+        _started_entry(
+            event_id="copy_001",
+            target="asset_hd_main",
+            temp_path=temp_path,
+            state_delta={
+                "initial_path_at_start": "originals/target.mkv",
+                "temp_path": temp_path,
+                "final_path": final_path,
+            },
+        ),
+        _committed_entry(
+            event_id="copy_002",
+            target="asset_hd_main",
+            related_event_id="copy_001",
+            state_delta={"final_path": final_path},
+        ),
+    ]
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert list(other.iterdir()) == []
+
+
+def test_file_identity_differs_when_an_inode_number_is_reused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WHY: some filesystems give a new entry the number of the file just removed."""
+    staged = tmp_path / "staged"
+    staged.write_bytes(b"staged")
+    link = tmp_path / "link"
+    link.symlink_to("staged")
+    before = file_identity(staged)
+    reused = list(link.lstat())
+    reused[stat.ST_INO] = staged.lstat().st_ino
+    monkeypatch.setattr(Path, "lstat", lambda _path: os.stat_result(reused))
+
+    assert file_identity(link) != before

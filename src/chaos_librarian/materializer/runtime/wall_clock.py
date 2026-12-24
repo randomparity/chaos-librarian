@@ -21,6 +21,7 @@ from chaos_librarian.contract.materialization import (
     NetworkLagAction,
     ToolInvocation,
 )
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.replay_bundle import ExecutionMode
 from chaos_librarian.contract.run_sentinel import RunSentinelState
 from chaos_librarian.contract.scenario import (
@@ -69,7 +70,11 @@ from chaos_librarian.materializer.phase_b.dispatch import (
     dispatch_phase_b_entry,
     make_phase_b_state,
 )
-from chaos_librarian.materializer.phase_b.filesystem import promote_slow_copy
+from chaos_librarian.materializer.phase_b.filesystem import (
+    file_identity,
+    promote_slow_copy,
+    require_staged_file,
+)
 from chaos_librarian.materializer.phase_b.report_actions import report_actions_from_phase_b
 from chaos_librarian.materializer.preparation.run_setup import (
     MaterializerPreparationMode,
@@ -123,6 +128,7 @@ class WallClockSlowCopySession:
     start_logical_ns: int
     commit_logical_ns: int
     total_bytes: int
+    staged: tuple[int, ...]
 
 
 @dataclass(slots=True)
@@ -702,11 +708,11 @@ def _wall_clock_slow_copy_start(
         initial_path = str(entry.state_delta["initial_path_at_start"])
         temp_path = str(entry.state_delta["temp_path"])
         final_path = str(entry.state_delta["final_path"])
-        src = state.phase_b.fs_ctx.library_root / initial_path
-        dst = state.phase_b.fs_ctx.library_root / temp_path
+        src = locate_under_library(Path(initial_path), state.phase_b.fs_ctx.library_root)
+        dst = locate_under_library(Path(temp_path), state.phase_b.fs_ctx.library_root)
         dst.parent.mkdir(parents=True, exist_ok=True)
         source_bytes = src.read_bytes()
-        dst.write_bytes(b"")
+        dst.touch(exist_ok=False)
         state.slow_copies[entry.event_id] = WallClockSlowCopySession(
             start_event_id=entry.event_id,
             asset_id=asset_id,
@@ -716,6 +722,7 @@ def _wall_clock_slow_copy_start(
             start_logical_ns=entry.logical_time_ns,
             commit_logical_ns=commit_times[entry.event_id],
             total_bytes=len(source_bytes),
+            staged=file_identity(dst),
         )
         state.slow_copy_initial_paths[entry.event_id] = initial_path
         return FilesystemAction(
@@ -743,9 +750,7 @@ def _wall_clock_slow_copy_commit(
     ):
         session = state.slow_copies.pop(entry.related_event_id)
         initial_path = state.slow_copy_initial_paths.pop(entry.related_event_id)
-        temp = state.phase_b.fs_ctx.library_root / session.temp_path
-        temp.parent.mkdir(parents=True, exist_ok=True)
-        temp.write_bytes(session.source_bytes)
+        _write_staged_bytes(state.phase_b.fs_ctx.library_root, session, session.source_bytes)
         promote_slow_copy(
             library_root=state.phase_b.fs_ctx.library_root,
             initial_path=initial_path,
@@ -928,6 +933,17 @@ def _slow_copy_visible_size(
     return session.total_bytes * clamped_ns // duration_ns
 
 
+def _write_staged_bytes(library_root: Path, session: WallClockSlowCopySession, data: bytes) -> None:
+    """Write to the staged file by name, but only while it is still the staged file.
+
+    A network-lag window can put other events between a slow copy's start and commit.
+    """
+    temp = locate_under_library(Path(session.temp_path), library_root)
+    require_staged_file(temp, session.staged)
+    temp.write_bytes(data)
+    session.staged = file_identity(temp)
+
+
 def _grow_active_slow_copies(
     library_root: Path,
     sessions: Mapping[str, WallClockSlowCopySession],
@@ -942,9 +958,7 @@ def _grow_active_slow_copies(
             asset_id=session.asset_id,
         ):
             visible_size = _slow_copy_visible_size(session, logical_ns)
-            temp = library_root / session.temp_path
-            temp.parent.mkdir(parents=True, exist_ok=True)
-            temp.write_bytes(session.source_bytes[:visible_size])
+            _write_staged_bytes(library_root, session, session.source_bytes[:visible_size])
 
 
 def _finalize_wall_clock_run(

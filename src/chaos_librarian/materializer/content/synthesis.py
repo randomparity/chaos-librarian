@@ -440,10 +440,12 @@ def _hardlink_asset(
     A near-twin of ``_copy_same_content_asset`` that swaps ``shutil.copyfile`` for
     ``os.link``: instead of an independent byte copy, the referrer's path becomes a
     second directory entry for the **same inode** (shared ``st_ino``/``st_dev``,
-    link count >= 2). The shared inode is observed on disk by the consumer; the
-    manifest records nothing inode-specific (the same full ``content_hash`` is
-    stamped on both, since the bytes are literally identical). Reproduces every
-    per-asset contribution synthesis makes so the phase-A invariants hold: a
+    link count >= 2). A symlinked referent is resolved first: linking the symlink
+    itself would copy its relative text into another folder. The shared inode is
+    observed on disk by the consumer; the manifest records nothing inode-specific
+    (the same full ``content_hash`` is stamped on both, since the bytes are literally
+    identical). Reproduces every per-asset contribution synthesis makes so the
+    phase-A invariants hold: a
     synthetic ``hardlink`` ``ToolInvocation``, a re-probe of the linked file, empty
     ``sidecar_hashes`` (``hardlinked_to`` forbids the asset's own subtitles), and no
     ``content_sources`` (a link resolves no synthesis source). ``os.link`` is
@@ -456,7 +458,7 @@ def _hardlink_asset(
     output_path = library_dir / rendered_relative_path
     output_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic_ns()
-    os.link(referent_path, output_path)
+    os.link(referent_path.resolve(), output_path)
     duration_ns = time.monotonic_ns() - started
     with output_path.open("rb") as fh:
         content_hash = "sha256:" + hashlib.file_digest(fh, "sha256").hexdigest()
@@ -905,6 +907,8 @@ def _run_cover_art_prelude(
         "-i",
         f"color=c={color}:s={COVER_ART_SIZE}",
         "-frames:v",
+        "1",
+        "-update",
         "1",
         str(output_path),
     ]

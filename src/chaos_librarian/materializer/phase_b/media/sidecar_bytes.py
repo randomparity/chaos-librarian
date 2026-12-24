@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from chaos_librarian.contract.scenario import PosterImageFormat, SidecarMediaType
+from chaos_librarian.materializer.phase_b.content import single_file_output_args
 from chaos_librarian.materializer.tooling.recipes import srt_payload
 
 __all__ = [
@@ -144,7 +145,7 @@ def poster_ffmpeg_argv(
             "1",
             "-pix_fmt",
             "yuv420p",
-            str(output_path),
+            *single_file_output_args(output_path),
         ]
     encoder_flags: list[str] = []
     if image_format is not None and image_format in _POSTER_IMAGE_ENCODER:
@@ -160,7 +161,7 @@ def poster_ffmpeg_argv(
         "-frames:v",
         "1",
         *encoder_flags,
-        str(output_path),
+        *single_file_output_args(output_path),
     ]
 
 

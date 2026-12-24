@@ -15,10 +15,16 @@ from chaos_librarian.contract.materialization import (
     CorruptionAction,
     ToolInvocation,
 )
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.profiles import CorruptionProbeOutcome
 from chaos_librarian.contract.scenario import TagCorruptionFlavor, TimelineActionName
 from chaos_librarian.materializer.errors import CorruptionActionError, ProbeParseError
-from chaos_librarian.materializer.phase_b.content import hash_bytes, hash_file, temp_sibling
+from chaos_librarian.materializer.phase_b.content import (
+    create_temp_sibling,
+    hash_bytes,
+    hash_file,
+    single_file_output_args,
+)
 from chaos_librarian.materializer.phase_b.corruption.bytes import (
     malformed_id3_header,
     overwrite_range,
@@ -331,7 +337,7 @@ def _apply_invalid_duration_metadata(
     value = _state_delta_str(delta, "value")
     input_bytes = paths.input_path.read_bytes()
     input_probed = probe_file(paths.input_path)
-    temp_output = temp_sibling(paths.output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(paths.output_path, ctx.resolved_seed)
     _run_invalid_duration_copy(
         ctx,
         entry=entry,
@@ -363,8 +369,8 @@ def _paths_from_delta(ctx: CorruptionPhaseBContext, delta: dict[str, object]) ->
     return _PathPair(
         input_path_rel=input_path_rel,
         output_path_rel=output_path_rel,
-        input_path=ctx.library_root / input_path_rel,
-        output_path=ctx.library_root / output_path_rel,
+        input_path=locate_under_library(Path(input_path_rel), ctx.library_root),
+        output_path=locate_under_library(Path(output_path_rel), ctx.library_root),
     )
 
 
@@ -375,7 +381,7 @@ def _write_bytes_and_finalize(
     input_bytes: bytes,
     output_bytes: bytes,
 ) -> _FinalizedCorruption:
-    temp_output = temp_sibling(paths.output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(paths.output_path, ctx.resolved_seed)
     temp_output.write_bytes(output_bytes)
     return _finalize_temp_output(
         ctx,
@@ -441,7 +447,7 @@ def _run_invalid_duration_copy(
         "copy",
         "-metadata",
         f"duration={value}",
-        str(output_path),
+        *single_file_output_args(output_path),
     ]
     invocation, stderr_tail = run_ffmpeg(argv, ffmpeg_version=ctx.ffmpeg_version)
     invocation_index = len(ctx.invocations)

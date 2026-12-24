@@ -24,6 +24,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -33,7 +34,11 @@ from typing import Final, cast
 from chaos_librarian.clock import parse_duration
 from chaos_librarian.contract.journal import CommittedJournalEntry, JournalEntry
 from chaos_librarian.contract.materialization import FilesystemAction
-from chaos_librarian.contract.paths import resolve_under_library
+from chaos_librarian.contract.paths import (
+    PathContainmentError,
+    locate_under_library,
+    resolve_under_library,
+)
 from chaos_librarian.contract.scenario import (
     HIERARCHY_TIMELINE_ACTIONS,
     Asset,
@@ -41,13 +46,15 @@ from chaos_librarian.contract.scenario import (
 )
 from chaos_librarian.errors import ChaosLibrarianValueError
 from chaos_librarian.materializer.errors import FilesystemActionError
-from chaos_librarian.materializer.phase_b.content import hash_file
+from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_file
 
 __all__ = [
     "FilesystemPhaseBContext",
     "apply_filesystem_action",
+    "file_identity",
     "make_filesystem_phase_b_context",
     "promote_slow_copy",
+    "require_staged_file",
     "supports_filesystem_action",
 ]
 
@@ -57,6 +64,7 @@ class _PendingSlowCopy:
     asset_id: str
     initial_path: str
     temp_path: str
+    staged: tuple[int, ...]
 
 
 @dataclass(slots=True)
@@ -82,6 +90,7 @@ class _PlannedHierarchyMove:
     source: Path
     destination: Path
     temp: Path
+    link_target: Path | None
 
 
 _UNSAFE_HIERARCHY_TEMP_TOKEN_CHARS: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9_.-]")
@@ -154,6 +163,40 @@ def _first_hierarchy_move_asset_id(entry: JournalEntry) -> str | None:
     return moves[0].asset_id
 
 
+def _link_target(link: Path, run_dir: Path) -> Path:
+    """Return the path a link names, one level deep, or refuse one outside ``run_dir``.
+
+    ``link`` and ``run_dir`` must already have resolved parents, so that a purely
+    lexical comparison is correct.
+    """
+    target = Path(os.path.normpath(link.parent / link.readlink()))
+    if not target.is_relative_to(run_dir):
+        raise PathContainmentError(f"link target is outside the run directory: {link.name}")
+    return target
+
+
+def _require_movable(source: Path) -> None:
+    """Refuse a folder: renaming it would also move links that need new text."""
+    if source.is_dir() and not source.is_symlink():
+        raise IsADirectoryError(f"asset path is a folder: {source.name}")
+
+
+def _move_entry(src: Path, dst: Path, run_dir: Path) -> None:
+    """Rename ``src`` to ``dst``; a link gets new text when its folder requires it."""
+    _require_movable(src)
+    if src.is_symlink():
+        target = _link_target(src, run_dir)
+        if target == dst:
+            raise FileExistsError(f"link cannot replace its own target: {dst.name}")
+        text = os.path.relpath(target, dst.parent)
+        if text != str(src.readlink()):
+            src.unlink()
+            dst.unlink(missing_ok=True)
+            dst.symlink_to(text)
+            return
+    src.replace(dst)
+
+
 def _move_asset(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAction:
     """Move a file in-place.
 
@@ -166,10 +209,10 @@ def _move_asset(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesystem
     asset_id = entry.target_ids[0]
     from_path = str(entry.state_delta["from_path"])
     to_path = str(entry.state_delta["to_path"])
-    src = ctx.library_root / from_path
-    dst = ctx.library_root / to_path
+    src = locate_under_library(Path(from_path), ctx.library_root)
+    dst = locate_under_library(Path(to_path), ctx.library_root)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    src.replace(dst)
+    _move_entry(src, dst, ctx.library_root.resolve().parent)
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName(entry.action),
@@ -185,7 +228,7 @@ def _delete_file(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesyste
     """Unlink the file at ``state_delta['removed_path']``."""
     asset_id = entry.target_ids[0]
     removed_path = str(entry.state_delta["removed_path"])
-    removed = ctx.library_root / removed_path
+    removed = locate_under_library(Path(removed_path), ctx.library_root)
     ctx.restoration_cache[asset_id] = removed.read_bytes()
     removed.unlink()
     return FilesystemAction(
@@ -204,9 +247,10 @@ def _add_file(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAc
     asset_id = entry.target_ids[0]
     added_path = str(entry.state_delta["added_path"])
     data = ctx.restoration_cache.pop(asset_id)
-    dst = ctx.library_root / added_path
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(data)
+    dst = locate_under_library(Path(added_path), ctx.library_root)
+    temp = create_temp_sibling(dst, ctx.resolved_seed)
+    temp.write_bytes(data)
+    temp.replace(dst)
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName.ADD_FILE,
@@ -229,7 +273,7 @@ def _remove_sidecar(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Filesy
     """
     asset_id = entry.target_ids[0]
     removed_path = str(entry.state_delta["removed_sidecar_path"])
-    (ctx.library_root / removed_path).unlink()
+    locate_under_library(Path(removed_path), ctx.library_root).unlink()
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName.REMOVE_SIDECAR,
@@ -276,9 +320,15 @@ def _hierarchy_moves(
     planned = _plan_hierarchy_moves(ctx, entry, moves)
     _prepare_hierarchy_destinations(planned)
     for plan in planned:
-        plan.source.replace(plan.temp)
+        if plan.link_target is None:
+            plan.source.replace(plan.temp)
+        else:
+            plan.source.unlink()
     for plan in planned:
-        plan.temp.replace(plan.destination)
+        if plan.link_target is None:
+            plan.temp.replace(plan.destination)
+        else:
+            plan.destination.symlink_to(os.path.relpath(plan.link_target, plan.destination.parent))
     first = planned[0].move
     return FilesystemAction(
         event_id=entry.event_id,
@@ -324,8 +374,8 @@ def _plan_hierarchy_moves(
     source_paths: set[Path] = set()
     destination_paths: set[Path] = set()
     for move in moves:
-        source = resolve_under_library(Path(move.from_path), ctx.library_root)
-        destination = resolve_under_library(Path(move.to_path), ctx.library_root)
+        source = locate_under_library(Path(move.from_path), ctx.library_root)
+        destination = locate_under_library(Path(move.to_path), ctx.library_root)
         if source in source_paths:
             raise ValueError(f"duplicate hierarchy source path: {move.from_path}")
         if destination in destination_paths:
@@ -335,6 +385,8 @@ def _plan_hierarchy_moves(
         resolved_moves.append((move, source, destination))
     planned: list[_PlannedHierarchyMove] = []
     temp_paths: set[Path] = set()
+    moved_to = {source: destination for _, source, destination in resolved_moves}
+    run_dir = ctx.library_root.resolve().parent
     event_token = _hierarchy_temp_event_token(entry.event_id)
     for index, (move, source, destination) in enumerate(resolved_moves):
         reserved_paths = source_paths | destination_paths | temp_paths
@@ -346,18 +398,32 @@ def _plan_hierarchy_moves(
                 source=source,
                 destination=destination,
                 temp=temp,
+                link_target=_hierarchy_link_target(source, moved_to, run_dir),
             )
         )
     for source in source_paths:
-        if not source.exists():
+        if not os.path.lexists(source):
             raise FileNotFoundError(source)
+        _require_movable(source)
     for destination in destination_paths:
-        if destination.exists() and destination not in source_paths:
+        if os.path.lexists(destination) and destination not in source_paths:
             raise FileExistsError(destination)
     for plan in planned:
-        if plan.temp.exists():
+        if os.path.lexists(plan.temp):
             raise FileExistsError(plan.temp)
+        if plan.link_target == plan.destination:
+            raise FileExistsError(f"link cannot replace its own target: {plan.move.to_path}")
     return planned
+
+
+def _hierarchy_link_target(
+    source: Path, moved_to: Mapping[Path, Path], run_dir: Path
+) -> Path | None:
+    """Return where a moved link must point, or ``None`` when ``source`` is not a link."""
+    if not source.is_symlink():
+        return None
+    target = _link_target(source, run_dir)
+    return moved_to.get(target, target)
 
 
 def _hierarchy_temp_event_token(event_id: str) -> str:
@@ -403,19 +469,25 @@ def _prepare_hierarchy_destinations(planned: list[_PlannedHierarchyMove]) -> Non
 
 
 def _slow_copy_start(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAction:
-    """Stage a slow-copy at ``temp_path``; defer rename until commit."""
+    """Stage a slow-copy at ``temp_path``; defer rename until commit.
+
+    The scenario chooses ``temp_path``, so a name that is already taken is an
+    error: neither another asset nor a link's target may receive the copy.
+    """
     asset_id = entry.target_ids[0]
     initial_path = str(entry.state_delta["initial_path_at_start"])
     temp_path = str(entry.state_delta["temp_path"])
     final_path = str(entry.state_delta["final_path"])
-    src = ctx.library_root / initial_path
-    dst = ctx.library_root / temp_path
+    src = locate_under_library(Path(initial_path), ctx.library_root)
+    dst = locate_under_library(Path(temp_path), ctx.library_root)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.touch(exist_ok=False)
     shutil.copyfile(src, dst)
     ctx.pending_slow_copy[entry.event_id] = _PendingSlowCopy(
         asset_id=asset_id,
         initial_path=initial_path,
         temp_path=temp_path,
+        staged=file_identity(dst),
     )
     return FilesystemAction(
         event_id=entry.event_id,
@@ -433,12 +505,17 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
 
     When ``initial_path`` differs from ``final_path``, the initial file
     is unlinked first so the ``replace`` lands on a free path even on
-    filesystems that reject ``rename`` over an existing inode.
+    filesystems that reject ``rename`` over an existing inode. Other events can
+    run between start and commit, so the commit first checks that ``temp_path``
+    still holds the staged file.
     """
     if not isinstance(entry, CommittedJournalEntry):
         raise ChaosLibrarianValueError(f"{entry.event_id} is not a committed slow_copy entry")
     pending = ctx.pending_slow_copy.pop(entry.related_event_id)
     final_path = str(entry.state_delta["final_path"])
+    require_staged_file(
+        locate_under_library(Path(pending.temp_path), ctx.library_root), pending.staged
+    )
     promote_slow_copy(
         library_root=ctx.library_root,
         initial_path=pending.initial_path,
@@ -456,6 +533,24 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
     )
 
 
+def file_identity(path: Path) -> tuple[int, ...]:
+    """Identify a file; the inode number alone can be reused after a removal."""
+    status = path.lstat()
+    return (
+        status.st_dev,
+        status.st_ino,
+        stat.S_IFMT(status.st_mode),
+        status.st_size,
+        status.st_mtime_ns,
+    )
+
+
+def require_staged_file(path: Path, staged: tuple[int, ...]) -> None:
+    """Refuse a slow copy whose temporary file another event has replaced."""
+    if file_identity(path) != staged:
+        raise FileExistsError(f"slow_copy temp_path was replaced: {path.name}")
+
+
 def promote_slow_copy(
     *,
     library_root: Path,
@@ -464,11 +559,13 @@ def promote_slow_copy(
     final_path: str,
 ) -> None:
     """Promote a staged slow-copy temp file to its final path."""
+    initial = locate_under_library(Path(initial_path), library_root)
+    temp = locate_under_library(Path(temp_path), library_root)
+    dst = locate_under_library(Path(final_path), library_root)
     if initial_path != final_path:
-        (library_root / initial_path).unlink(missing_ok=True)
-    dst = library_root / final_path
+        initial.unlink(missing_ok=True)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    (library_root / temp_path).replace(dst)
+    temp.replace(dst)
 
 
 _DISPATCH: Final[

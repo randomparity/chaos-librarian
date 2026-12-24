@@ -24,6 +24,7 @@ from typing import Final, Literal, cast
 from chaos_librarian.contract.journal import JournalEntry
 from chaos_librarian.contract.manifest import ManifestSidecar, ProbedMedia
 from chaos_librarian.contract.materialization import MediaAction, ToolInvocation
+from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.scenario import (
     AUDIO_CHANNEL_COUNTS_BY_NAME,
     Asset,
@@ -37,7 +38,11 @@ from chaos_librarian.contract.scenario import (
     TimelineActionName,
 )
 from chaos_librarian.materializer.errors import MediaActionError
-from chaos_librarian.materializer.phase_b.content import hash_file, temp_sibling
+from chaos_librarian.materializer.phase_b.content import (
+    create_temp_sibling,
+    hash_file,
+    single_file_output_args,
+)
 from chaos_librarian.materializer.phase_b.media.sidecar_bytes import (
     cue_payload,
     encode_subtitle_body,
@@ -487,9 +492,9 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     ``manifest_build.augment_versions`` to drain.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     resolution = str(delta["resolution"])
     try:
         width, height = _resolution_pixels_for(resolution)
@@ -517,7 +522,7 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -533,9 +538,9 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
 def _apply_reencode_audio(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaAction:
     """Re-encode audio in place. from_channels is descriptive; -ac uses to_channels."""
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     to_channels_name = str(delta["to_channels"])
     try:
         ac_value = _channel_count_for(to_channels_name)
@@ -563,7 +568,7 @@ def _apply_reencode_audio(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -595,9 +600,9 @@ def _apply_remux_container(ctx: MediaPhaseBContext, entry: JournalEntry) -> Medi
     OSError from the unlink propagates (fail loud, #60).
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     argv = [
         "ffmpeg",
         "-hide_banner",
@@ -607,9 +612,8 @@ def _apply_remux_container(ctx: MediaPhaseBContext, entry: JournalEntry) -> Medi
         "-c",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     action = _run_and_finalize_version_action(
         ctx,
         entry,
@@ -633,9 +637,9 @@ def _apply_edit_metadata(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaA
     deterministic across runs with otherwise-equal inputs.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     fields = delta["fields"]
     if not isinstance(fields, dict):
         raise MediaActionError(
@@ -660,7 +664,7 @@ def _apply_edit_metadata(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaA
         "0",
         *metadata_args,
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -684,10 +688,12 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     must remain on disk for the next attempt.
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    output_path = ctx.library_root / str(delta["output_path"])
-    sidecar_disk_path = ctx.library_root / str(delta["embedded_sidecar_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    output_path = locate_under_library(Path(str(delta["output_path"])), ctx.library_root)
+    sidecar_disk_path = locate_under_library(
+        Path(str(delta["embedded_sidecar_path"])), ctx.library_root
+    )
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     container_ext = output_path.suffix.lstrip(".")
     try:
         subtitle_codec = _subtitle_codec_for_container(container_ext)
@@ -719,7 +725,7 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         subtitle_codec,
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     action = _run_and_finalize_version_action(
         ctx,
@@ -820,9 +826,9 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
     that metadata stream-specifier combination (#59).
     """
     delta = entry.state_delta
-    input_path = ctx.library_root / str(delta["input_path"])
-    sidecar_path = ctx.library_root / str(delta["sidecar_path"])
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    input_path = locate_under_library(Path(str(delta["input_path"])), ctx.library_root)
+    sidecar_path = locate_under_library(Path(str(delta["sidecar_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     language = str(delta["language"])
     try:
         subtitle_index = _probe_subtitle_index_for_language(ctx, input_path, language)
@@ -845,6 +851,8 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
         "-c:s",
         "srt",
         *BITEXACT_FLAGS,
+        "-f",
+        "srt",
         str(temp_output),
     ]
     started = time.monotonic_ns()
@@ -856,7 +864,6 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
         failure_label="extract_subtitle",
         asset_id=_target_asset_id(entry),
     )
-    sidecar_path.parent.mkdir(parents=True, exist_ok=True)
     temp_output.replace(sidecar_path)
     new_hash = hash_file(sidecar_path)
     sidecar_id = str(delta["sidecar_id"])
@@ -892,8 +899,8 @@ def _apply_update_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     """
     delta = entry.state_delta
     sidecar_id = str(delta["sidecar_id"])
-    sidecar_path = ctx.library_root / str(delta["sidecar_path"])
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    sidecar_path = locate_under_library(Path(str(delta["sidecar_path"])), ctx.library_root)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     sidecar = ctx.live_sidecars.get(sidecar_id)
     if sidecar is None:
         raise MediaActionError(
@@ -958,13 +965,11 @@ def _write_updated_sidecar(
         )
         return None
     if sidecar.kind is SidecarKind.NFO:
-        temp_output.parent.mkdir(parents=True, exist_ok=True)
         temp_output.write_bytes(
             regenerate_nfo_sidecar_bytes(sidecar_id=sidecar_id, body=sidecar.body)
         )
         return None
     if sidecar.kind is SidecarKind.CUE:
-        temp_output.parent.mkdir(parents=True, exist_ok=True)
         temp_output.write_bytes(
             regenerate_cue_sidecar_bytes(sidecar_id=sidecar_id, body=sidecar.body)
         )
@@ -1003,7 +1008,6 @@ def _write_updated_subtitle_sidecar(
             cause=ValueError("subtitle sidecar requires language"),
             asset_id=sidecar.asset_id,
         )
-    temp_output.parent.mkdir(parents=True, exist_ok=True)
     temp_output.write_bytes(
         regenerate_subtitle_sidecar_bytes(
             language=sidecar.language,
@@ -1029,7 +1033,6 @@ def _write_updated_poster_sidecar(
         event_id=entry.event_id,
         resolved_seed=ctx.resolved_seed,
     )
-    temp_output.parent.mkdir(parents=True, exist_ok=True)
     argv = poster_ffmpeg_argv(
         output_path=temp_output,
         resolved_seed=perturbed_seed,
@@ -1053,7 +1056,7 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     Subtitle → pure Python subtitle recipe bytes. NFO → ``render_nfo`` (pure
     Python). Poster → ``poster_ffmpeg_argv`` (lavfi color source via ffmpeg).
     All three kinds use the standard atomic-rename via
-    ``temp_sibling`` and stash ``(content_hash, path)`` on
+    ``create_temp_sibling`` and stash ``(content_hash, path)`` on
     ``ctx.post_phase_b_sidecars`` so ``augment_updated_sidecars`` can
     stamp the engine-allocated ``ManifestSidecar`` row.
 
@@ -1068,8 +1071,8 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     raw_body = delta.get("body")
     body_text = str(raw_body) if isinstance(raw_body, str) else None
     sidecar_path_str = str(delta["sidecar_path"])
-    sidecar_path = ctx.library_root / sidecar_path_str
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    sidecar_path = locate_under_library(Path(sidecar_path_str), ctx.library_root)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     request = _CreateSidecarRequest(
         asset_id=asset_id,
         asset=ctx.scenario_assets[asset_id],
@@ -1086,7 +1089,6 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         image_format=_optional_poster_image_format(delta.get("image_format")),
     )
     started = time.monotonic_ns()
-    sidecar_path.parent.mkdir(parents=True, exist_ok=True)
     result = _write_create_sidecar_body(
         ctx=ctx,
         entry=entry,

@@ -10,6 +10,7 @@ import pytest
 from chaos_librarian.contract.paths import (
     PathContainmentError,
     is_safe_path_component,
+    locate_under_library,
     resolve_under_library,
 )
 
@@ -104,6 +105,34 @@ def test_path_that_resolves_to_library_root_rejected(library_root: Path) -> None
 def test_deep_path_that_resolves_to_library_root_rejected(library_root: Path) -> None:
     with pytest.raises(PathContainmentError, match="library root"):
         resolve_under_library(Path("a/b/c/../../.."), library_root)
+
+
+def test_locate_under_library_does_not_follow_the_entry(library_root: Path) -> None:
+    (library_root / "a.mkv").touch()
+    (library_root / "link.mkv").symlink_to("a.mkv")
+
+    located = locate_under_library(Path("link.mkv"), library_root)
+
+    assert located == library_root.resolve() / "link.mkv"
+
+
+@pytest.mark.parametrize(
+    "candidate", ["", ".", "..", "a/..", "../x.mkv", "a/../../x.mkv", "/x.mkv"]
+)
+def test_locate_under_library_rejects_escapes(library_root: Path, candidate: str) -> None:
+    with pytest.raises(PathContainmentError):
+        locate_under_library(Path(candidate), library_root)
+
+
+def test_locate_under_library_rejects_a_parent_link_that_leaves(
+    library_root: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside_target"
+    outside.mkdir()
+    (library_root / "escape").symlink_to(outside)
+
+    with pytest.raises(PathContainmentError, match="escape"):
+        locate_under_library(Path("escape/x.mkv"), library_root)
 
 
 class TestIsSafePathComponent:

@@ -12,6 +12,7 @@ import pytest
 from chaos_librarian.contract.journal import AtomicJournalEntry, JournalPhase
 from chaos_librarian.contract.manifest import ProbedMedia
 from chaos_librarian.contract.materialization import ToolInvocation
+from chaos_librarian.contract.paths import PathContainmentError
 from chaos_librarian.contract.scenario import (
     Asset,
     AudioChannelLayout,
@@ -1322,6 +1323,31 @@ class TestApplyCreateSidecar:
         assert result.tool_invocation_index is None
         assert "sidecar_nfo" in ctx.post_phase_b_sidecars
 
+    def test_link_at_the_temporary_name_is_not_written_through(self, tmp_path):
+        """WHY: a linked asset can have the predictable temporary name."""
+        other = tmp_path / "other.mkv"
+        other.write_bytes(b"other")
+        link = tmp_path / "a0.tmp.42.nfo"
+        link.symlink_to(other.name)
+        entry = _atomic_entry(
+            event_id="ev_cs_nfo",
+            action=TimelineActionName.CREATE_SIDECAR,
+            target="a0",
+            state_delta={
+                "sidecar_path": "a0.nfo",
+                "sidecar_id": "sidecar_nfo",
+                "language": None,
+                "kind": "nfo",
+            },
+        )
+
+        apply_media_action(self._ctx(tmp_path), entry)
+
+        assert other.read_bytes() == b"other"
+        assert link.is_symlink()
+        assert not (tmp_path / "a0.nfo").is_symlink()
+        assert b"sidecar_nfo" in (tmp_path / "a0.nfo").read_bytes()
+
     def test_poster_kind_invokes_ffmpeg_and_writes_png(self, monkeypatch, tmp_path):
         png_magic = b"\x89PNG\r\n\x1a\n"
         png_bytes = png_magic + b"stub-png-body"
@@ -1789,3 +1815,78 @@ class TestApplyMediaActionIOErrorWrapping:
         assert exc_info.value.action == TimelineActionName.REENCODE_VIDEO
         assert exc_info.value.asset_id == "a0"
         assert isinstance(exc_info.value.cause, KeyError)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.REENCODE_VIDEO,
+        TimelineActionName.REENCODE_AUDIO,
+        TimelineActionName.REMUX_CONTAINER,
+        TimelineActionName.EDIT_METADATA,
+        TimelineActionName.EMBED_SUBTITLE,
+        TimelineActionName.EXTRACT_SUBTITLE,
+        TimelineActionName.UPDATE_SIDECAR,
+        TimelineActionName.CREATE_SIDECAR,
+    ],
+)
+def test_output_folder_outside_the_library_is_refused(media_ctx, tmp_path, action):
+    """WHY: exclusive creation protects a file name, not the folders above it."""
+    library = tmp_path / "library"
+    library.mkdir()
+    (tmp_path / "other").mkdir()
+    (library / "linked").symlink_to("../other")
+    media_ctx.library_root = library
+    delta = {
+        "input_path": "a0.mkv",
+        "output_path": "linked/new/a0.mkv",
+        "sidecar_path": "linked/new/a0.srt",
+        "embedded_sidecar_path": "a0.srt",
+        "sidecar_id": "sidecar_new",
+    }
+
+    with pytest.raises(MediaActionError) as exc_info:
+        apply_media_action(
+            media_ctx, _atomic_entry(event_id="ev", action=action, target="a0", state_delta=delta)
+        )
+
+    assert isinstance(exc_info.value.cause, PathContainmentError)
+    assert list((tmp_path / "other").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.REENCODE_VIDEO,
+        TimelineActionName.REENCODE_AUDIO,
+        TimelineActionName.REMUX_CONTAINER,
+        TimelineActionName.EDIT_METADATA,
+        TimelineActionName.CREATE_SIDECAR,
+    ],
+)
+def test_output_format_with_several_files_is_refused(monkeypatch, media_ctx, tmp_path, action):
+    """WHY: only the reserved temporary file is known to be free."""
+    calls: list[list[str]] = []
+    monkeypatch.setattr(media_module, "run_ffmpeg", lambda argv, **_kwargs: calls.append(argv))
+    delta = {
+        "input_path": "a0.mkv",
+        "output_path": "a0.m3u8",
+        "resolution": "sd",
+        "codec": "h264",
+        "to_channels": "stereo",
+        "fields": {"title": "x"},
+        "sidecar_path": "a0.m3u8",
+        "sidecar_id": "sidecar_new",
+        "kind": "poster",
+        "media_type": "video",
+    }
+    if action is TimelineActionName.CREATE_SIDECAR:
+        del delta["codec"]
+
+    with pytest.raises(MediaActionError) as exc_info:
+        apply_media_action(
+            media_ctx, _atomic_entry(event_id="ev", action=action, target="a0", state_delta=delta)
+        )
+
+    assert "unsupported ffmpeg output extension" in str(exc_info.value.cause)
+    assert calls == []

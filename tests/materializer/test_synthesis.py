@@ -1710,6 +1710,22 @@ def test_symlink_chain_follows_transitively(
     assert link2_file.read_bytes() == ref_file.read_bytes()
 
 
+def test_hardlink_to_a_symlink_shares_the_targets_inode(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """WHY: a hardlink to the symlink itself would carry relative text to another folder."""
+    scenario = _SYMLINK_CHAIN_SCENARIO.replace(
+        b"symlink: {to_asset: a_link}", b"hardlinked_to: a_link"
+    )
+    _phase_a, by_id, _artifacts = _run_phase_a(monkeypatch, tmp_path, scenario)
+
+    paths = {name: tmp_path / record.location_path for name, record in by_id.items()}
+    assert paths["a_link"].is_symlink()
+    assert not paths["a_link2"].is_symlink()
+    assert paths["a_link2"].samefile(paths["a_ref"])
+
+
 def test_symlink_unset_skips_os_symlink(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
