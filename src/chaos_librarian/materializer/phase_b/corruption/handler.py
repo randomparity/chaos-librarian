@@ -18,7 +18,7 @@ from chaos_librarian.contract.materialization import (
 from chaos_librarian.contract.profiles import CorruptionProbeOutcome
 from chaos_librarian.contract.scenario import TagCorruptionFlavor, TimelineActionName
 from chaos_librarian.materializer.errors import CorruptionActionError, ProbeParseError
-from chaos_librarian.materializer.phase_b.content import hash_bytes, hash_file, temp_sibling
+from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_bytes, hash_file
 from chaos_librarian.materializer.phase_b.corruption.bytes import (
     malformed_id3_header,
     overwrite_range,
@@ -331,7 +331,7 @@ def _apply_invalid_duration_metadata(
     value = _state_delta_str(delta, "value")
     input_bytes = paths.input_path.read_bytes()
     input_probed = probe_file(paths.input_path)
-    temp_output = temp_sibling(paths.output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(paths.output_path, ctx.resolved_seed)
     _run_invalid_duration_copy(
         ctx,
         entry=entry,
@@ -375,7 +375,7 @@ def _write_bytes_and_finalize(
     input_bytes: bytes,
     output_bytes: bytes,
 ) -> _FinalizedCorruption:
-    temp_output = temp_sibling(paths.output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(paths.output_path, ctx.resolved_seed)
     temp_output.write_bytes(output_bytes)
     return _finalize_temp_output(
         ctx,

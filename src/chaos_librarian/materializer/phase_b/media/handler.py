@@ -37,7 +37,7 @@ from chaos_librarian.contract.scenario import (
     TimelineActionName,
 )
 from chaos_librarian.materializer.errors import MediaActionError
-from chaos_librarian.materializer.phase_b.content import hash_file, temp_sibling
+from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_file
 from chaos_librarian.materializer.phase_b.media.sidecar_bytes import (
     cue_payload,
     encode_subtitle_body,
@@ -489,7 +489,7 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     delta = entry.state_delta
     input_path = ctx.library_root / str(delta["input_path"])
     output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     resolution = str(delta["resolution"])
     try:
         width, height = _resolution_pixels_for(resolution)
@@ -535,7 +535,7 @@ def _apply_reencode_audio(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     delta = entry.state_delta
     input_path = ctx.library_root / str(delta["input_path"])
     output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     to_channels_name = str(delta["to_channels"])
     try:
         ac_value = _channel_count_for(to_channels_name)
@@ -597,7 +597,7 @@ def _apply_remux_container(ctx: MediaPhaseBContext, entry: JournalEntry) -> Medi
     delta = entry.state_delta
     input_path = ctx.library_root / str(delta["input_path"])
     output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     argv = [
         "ffmpeg",
         "-hide_banner",
@@ -635,7 +635,7 @@ def _apply_edit_metadata(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaA
     delta = entry.state_delta
     input_path = ctx.library_root / str(delta["input_path"])
     output_path = ctx.library_root / str(delta["output_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     fields = delta["fields"]
     if not isinstance(fields, dict):
         raise MediaActionError(
@@ -687,7 +687,7 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     input_path = ctx.library_root / str(delta["input_path"])
     output_path = ctx.library_root / str(delta["output_path"])
     sidecar_disk_path = ctx.library_root / str(delta["embedded_sidecar_path"])
-    temp_output = temp_sibling(output_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(output_path, ctx.resolved_seed)
     container_ext = output_path.suffix.lstrip(".")
     try:
         subtitle_codec = _subtitle_codec_for_container(container_ext)
@@ -822,7 +822,7 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
     delta = entry.state_delta
     input_path = ctx.library_root / str(delta["input_path"])
     sidecar_path = ctx.library_root / str(delta["sidecar_path"])
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     language = str(delta["language"])
     try:
         subtitle_index = _probe_subtitle_index_for_language(ctx, input_path, language)
@@ -893,7 +893,7 @@ def _apply_update_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     delta = entry.state_delta
     sidecar_id = str(delta["sidecar_id"])
     sidecar_path = ctx.library_root / str(delta["sidecar_path"])
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     sidecar = ctx.live_sidecars.get(sidecar_id)
     if sidecar is None:
         raise MediaActionError(
@@ -1053,7 +1053,7 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     Subtitle → pure Python subtitle recipe bytes. NFO → ``render_nfo`` (pure
     Python). Poster → ``poster_ffmpeg_argv`` (lavfi color source via ffmpeg).
     All three kinds use the standard atomic-rename via
-    ``temp_sibling`` and stash ``(content_hash, path)`` on
+    ``create_temp_sibling`` and stash ``(content_hash, path)`` on
     ``ctx.post_phase_b_sidecars`` so ``augment_updated_sidecars`` can
     stamp the engine-allocated ``ManifestSidecar`` row.
 
@@ -1069,7 +1069,7 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     body_text = str(raw_body) if isinstance(raw_body, str) else None
     sidecar_path_str = str(delta["sidecar_path"])
     sidecar_path = ctx.library_root / sidecar_path_str
-    temp_output = temp_sibling(sidecar_path, ctx.resolved_seed)
+    temp_output = create_temp_sibling(sidecar_path, ctx.resolved_seed)
     request = _CreateSidecarRequest(
         asset_id=asset_id,
         asset=ctx.scenario_assets[asset_id],

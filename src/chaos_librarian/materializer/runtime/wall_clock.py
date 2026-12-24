@@ -706,7 +706,7 @@ def _wall_clock_slow_copy_start(
         dst = state.phase_b.fs_ctx.library_root / temp_path
         dst.parent.mkdir(parents=True, exist_ok=True)
         source_bytes = src.read_bytes()
-        dst.write_bytes(b"")
+        dst.touch(exist_ok=False)
         state.slow_copies[entry.event_id] = WallClockSlowCopySession(
             start_event_id=entry.event_id,
             asset_id=asset_id,

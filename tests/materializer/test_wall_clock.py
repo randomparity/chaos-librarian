@@ -1593,3 +1593,35 @@ def test_wall_clock_network_lag_commit_rejects_non_committed_entry() -> None:
     entry = _atomic_entry_with_action(TimelineActionName.NETWORK_LAG_COMMIT)
     with pytest.raises(ChaosLibrarianValueError):
         wall_clock._wall_clock_network_lag_commit(_empty_dispatch_state(), entry)
+
+
+def test_wall_clock_slow_copy_start_refuses_a_link_at_its_temp_path(tmp_path: Path) -> None:
+    folder = tmp_path / "movies-hd"
+    folder.mkdir()
+    (folder / "file.mkv").write_bytes(b"source")
+    (folder / "other.mkv").write_bytes(b"other")
+    (folder / "file.part").symlink_to("other.mkv")
+    entry = StartedJournalEntry(
+        schema_version=1,
+        event_id="copy_start",
+        scenario_id="sc",
+        run_id=uuid.UUID("12345678-1234-5678-1234-567812345678"),
+        logical_time_ns=0,
+        action=TimelineActionName.SLOW_COPY_START.value,
+        target_ids=["asset_main"],
+        state_delta={
+            "initial_path_at_start": "movies-hd/file.mkv",
+            "temp_path": "movies-hd/file.part",
+            "final_path": "movies-hd/final.mkv",
+        },
+        phase=JournalPhase.STARTED,
+        temp_path="movies-hd/file.part",
+    )
+    state = _dispatch_state_with_library(tmp_path)
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        wall_clock._wall_clock_slow_copy_start(state, entry, {"copy_start": 10})
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert (folder / "other.mkv").read_bytes() == b"other"
+    assert state.slow_copies == {}

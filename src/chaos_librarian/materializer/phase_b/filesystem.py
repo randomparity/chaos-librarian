@@ -41,7 +41,7 @@ from chaos_librarian.contract.scenario import (
 )
 from chaos_librarian.errors import ChaosLibrarianValueError
 from chaos_librarian.materializer.errors import FilesystemActionError
-from chaos_librarian.materializer.phase_b.content import hash_file
+from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_file
 
 __all__ = [
     "FilesystemPhaseBContext",
@@ -57,6 +57,7 @@ class _PendingSlowCopy:
     asset_id: str
     initial_path: str
     temp_path: str
+    staged: os.stat_result
 
 
 @dataclass(slots=True)
@@ -205,8 +206,9 @@ def _add_file(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAc
     added_path = str(entry.state_delta["added_path"])
     data = ctx.restoration_cache.pop(asset_id)
     dst = ctx.library_root / added_path
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(data)
+    temp = create_temp_sibling(dst, ctx.resolved_seed)
+    temp.write_bytes(data)
+    temp.replace(dst)
     return FilesystemAction(
         event_id=entry.event_id,
         action=TimelineActionName.ADD_FILE,
@@ -403,7 +405,11 @@ def _prepare_hierarchy_destinations(planned: list[_PlannedHierarchyMove]) -> Non
 
 
 def _slow_copy_start(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> FilesystemAction:
-    """Stage a slow-copy at ``temp_path``; defer rename until commit."""
+    """Stage a slow-copy at ``temp_path``; defer rename until commit.
+
+    The scenario chooses ``temp_path``, so a name that is already taken is an
+    error: neither another asset nor a link's target may receive the copy.
+    """
     asset_id = entry.target_ids[0]
     initial_path = str(entry.state_delta["initial_path_at_start"])
     temp_path = str(entry.state_delta["temp_path"])
@@ -411,11 +417,13 @@ def _slow_copy_start(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Files
     src = ctx.library_root / initial_path
     dst = ctx.library_root / temp_path
     dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.touch(exist_ok=False)
     shutil.copyfile(src, dst)
     ctx.pending_slow_copy[entry.event_id] = _PendingSlowCopy(
         asset_id=asset_id,
         initial_path=initial_path,
         temp_path=temp_path,
+        staged=dst.lstat(),
     )
     return FilesystemAction(
         event_id=entry.event_id,
@@ -433,12 +441,16 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
 
     When ``initial_path`` differs from ``final_path``, the initial file
     is unlinked first so the ``replace`` lands on a free path even on
-    filesystems that reject ``rename`` over an existing inode.
+    filesystems that reject ``rename`` over an existing inode. Other events can
+    run between start and commit, so the commit first checks that ``temp_path``
+    still holds the staged file.
     """
     if not isinstance(entry, CommittedJournalEntry):
         raise ChaosLibrarianValueError(f"{entry.event_id} is not a committed slow_copy entry")
     pending = ctx.pending_slow_copy.pop(entry.related_event_id)
     final_path = str(entry.state_delta["final_path"])
+    if not os.path.samestat((ctx.library_root / pending.temp_path).lstat(), pending.staged):
+        raise FileExistsError(f"slow_copy temp_path was replaced: {pending.temp_path}")
     promote_slow_copy(
         library_root=ctx.library_root,
         initial_path=pending.initial_path,

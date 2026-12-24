@@ -696,3 +696,22 @@ def test_structural_resolution_failure_preserves_source(tmp_path) -> None:
             CorruptionPhaseBContext(library_root=tmp_path, resolved_seed=1), entry
         )
     assert path.read_bytes() == original
+
+
+def test_corruption_does_not_write_through_a_link_at_its_temporary_name(
+    tmp_path, monkeypatch
+) -> None:
+    folder = tmp_path / "movies-hd"
+    folder.mkdir()
+    (folder / "asset.mkv").write_bytes(b"0123456789abcdef")
+    (folder / "other.mkv").write_bytes(b"other")
+    link = folder / "asset.tmp.42.mkv"
+    link.symlink_to("other.mkv")
+    monkeypatch.setattr(corruption_module, "probe_file", lambda _p: _probed())
+    ctx = CorruptionPhaseBContext(library_root=tmp_path, resolved_seed=42)
+
+    apply_corruption_action(ctx, _corrupt_tags_entry(flavor="null_bytes", byte_count=8))
+
+    assert (folder / "other.mkv").read_bytes() == b"other"
+    assert link.is_symlink()
+    assert (folder / "asset.mkv").read_bytes() == b"\x00" * 8 + b"89abcdef"

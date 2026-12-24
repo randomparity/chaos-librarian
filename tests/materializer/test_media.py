@@ -1322,6 +1322,31 @@ class TestApplyCreateSidecar:
         assert result.tool_invocation_index is None
         assert "sidecar_nfo" in ctx.post_phase_b_sidecars
 
+    def test_link_at_the_temporary_name_is_not_written_through(self, tmp_path):
+        """WHY: a linked asset can have the predictable temporary name."""
+        other = tmp_path / "other.mkv"
+        other.write_bytes(b"other")
+        link = tmp_path / "a0.tmp.42.nfo"
+        link.symlink_to(other.name)
+        entry = _atomic_entry(
+            event_id="ev_cs_nfo",
+            action=TimelineActionName.CREATE_SIDECAR,
+            target="a0",
+            state_delta={
+                "sidecar_path": "a0.nfo",
+                "sidecar_id": "sidecar_nfo",
+                "language": None,
+                "kind": "nfo",
+            },
+        )
+
+        apply_media_action(self._ctx(tmp_path), entry)
+
+        assert other.read_bytes() == b"other"
+        assert link.is_symlink()
+        assert not (tmp_path / "a0.nfo").is_symlink()
+        assert b"sidecar_nfo" in (tmp_path / "a0.nfo").read_bytes()
+
     def test_poster_kind_invokes_ffmpeg_and_writes_png(self, monkeypatch, tmp_path):
         png_magic = b"\x89PNG\r\n\x1a\n"
         png_bytes = png_magic + b"stub-png-body"

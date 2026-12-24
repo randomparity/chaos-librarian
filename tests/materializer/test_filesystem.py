@@ -664,3 +664,63 @@ def test_apply_oserror_wraps_into_filesystem_action_error(tmp_path: Path) -> Non
     assert err.payload["errno"] == 2
     assert err.payload["action"] == "move_asset"
     assert err.payload["event_id"] == "move_missing"
+
+
+def _library_with_link(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Return ``(library, target, link)`` with the link one folder deep."""
+    library = tmp_path / "run" / "library"
+    (library / "originals").mkdir(parents=True)
+    (library / "movies-hd").mkdir()
+    target = library / "originals" / "target.mkv"
+    target.write_bytes(b"target")
+    link = library / "movies-hd" / "link.mkv"
+    link.symlink_to("../originals/target.mkv")
+    return library, target, link
+
+
+def test_add_file_replaces_a_link_without_writing_its_target(tmp_path: Path) -> None:
+    library, target, link = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    journal = [
+        _atomic_entry(
+            event_id="delete_001",
+            action=TimelineActionName.DELETE_FILE,
+            target="asset_hd_main",
+            state_delta={"removed_path": "movies-hd/main.mkv"},
+        ),
+        _atomic_entry(
+            event_id="add_001",
+            action=TimelineActionName.ADD_FILE,
+            target="asset_hd_main",
+            state_delta={"added_path": "movies-hd/link.mkv"},
+        ),
+    ]
+
+    _apply_entries(library_root=library, journal=journal, scenario=_scenario(), resolved_seed=1)
+
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"main"
+    assert target.read_bytes() == b"target"
+    assert [path.name for path in (library / "movies-hd").iterdir()] == ["link.mkv"]
+
+
+@pytest.mark.parametrize("temp_path", ["movies-hd/link.mkv", "originals/target.mkv"])
+def test_slow_copy_start_refuses_a_temp_path_already_taken(tmp_path: Path, temp_path: str) -> None:
+    library, target, _ = _library_with_link(tmp_path)
+    (library / "movies-hd" / "main.mkv").write_bytes(b"main")
+    entry = _started_entry(
+        event_id="copy_001",
+        target="asset_hd_main",
+        temp_path=temp_path,
+        state_delta={
+            "initial_path_at_start": "movies-hd/main.mkv",
+            "temp_path": temp_path,
+            "final_path": "movies-hd/final.mkv",
+        },
+    )
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        _apply_entries(library_root=library, journal=[entry], scenario=_scenario(), resolved_seed=1)
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert target.read_bytes() == b"target"
