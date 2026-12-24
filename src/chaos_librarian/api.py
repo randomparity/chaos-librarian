@@ -114,7 +114,8 @@ def plan(scenario: StrPath, out: StrPath, *, steps: int | None = None) -> Librar
         ScenarioLoadError: The scenario cannot be read or parsed.
         ScenarioValidationError: The scenario is invalid; see ``validation_report``.
         MaterializationWriteError: ``out`` exists or cannot be written.
-        ValueError: ``steps`` is negative.
+        ValueError: ``steps`` is negative, or the scenario is not UTF-8 or uses
+            something the engine cannot plan.
     """
     run_dir = Path(out)
     artifacts = plan_fixture(Path(scenario), run_dir, steps=steps)
@@ -201,6 +202,7 @@ def materialize(scenario: StrPath, out: StrPath) -> LibraryRun:
             missing) and ``MaterializationWriteError``.
         OSError: A media file cannot be read or written, such as an unreadable
             import asset.
+        ValueError: As for ``plan``, about the scenario.
     """
     run_dir = Path(out)
     artifacts = materialize_scenario(Path(scenario), run_dir)
@@ -219,7 +221,7 @@ def run(scenario: StrPath, out: StrPath, *, duration: str, speed: str = "1x") ->
         speed: Timeline speed, such as ``"10x"``.
 
     Raises:
-        ValueError: ``duration`` or ``speed`` is invalid.
+        ValueError: ``duration`` or ``speed`` is invalid, or as for ``plan``.
         ScenarioLoadError: The scenario cannot be read or parsed.
         MaterializationError: As for ``materialize``.
         OSError: As for ``materialize``.

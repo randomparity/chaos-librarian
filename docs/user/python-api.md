@@ -45,6 +45,11 @@ def test_scanner(tmp_path: Path) -> None:
     assert report.ok, report.findings
 ```
 
+The sample scan reports every file as an asset, so it suits scenarios without
+sidecars. When a scenario has subtitles, artwork or other sidecar files, report each
+one in its asset's `sidecars` list; see the
+[observed-state contract](../contract/observed-state.md).
+
 ## Functions
 
 | Function | Result |
@@ -89,10 +94,16 @@ Findings do not raise; check `report.ok`. These failures raise a
 
 Two kinds of failure raise built-in exceptions instead:
 
-- `ValueError`: a bad `steps`, `count`, `duration`, `speed` or `mode`, or a stored
-  file that is not UTF-8 in `step`.
+- `ValueError`: a bad `steps`, `count`, `duration`, `speed` or `mode`; a scenario or
+  stored file that is not UTF-8; or a valid scenario that the engine cannot plan yet.
 - `OSError`: `materialize` or `run` cannot read or write a media file, or `step`
   cannot read a stored file.
+
+## Trusted Input
+
+Use only scenarios and run directories that you or your team created. The checks
+catch mistakes and damage. They do not stop a hostile scenario or run directory from
+writing outside the run directory. The CLI has the same limit.
 
 ## What Is Supported
 
