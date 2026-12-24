@@ -34,11 +34,12 @@ A new guide, `docs/user/pytest.md`, holds the usage and the container recipe.
 ## Success
 
 1. A consumer project whose `conftest.py` has only the documented line runs a marked
-   test under `--strict-markers` and `-W error`.
+   test under `--strict-markers` and `-W error`, from any current directory. Importing
+   `chaos_library` in that `conftest.py` as well adds no warning.
 2. The temporary directory is gone after a passing test, a failing test, an invalid
    scenario and a missing media tool.
 3. An invalid scenario reports its validation issue codes; a missing tool reports
-   `CapabilityGateError`. Neither is a skip.
+   `CapabilityGateError`; a missing marker reports the correct form. None is a skip.
 4. `import chaos_librarian` does not load pytest.
 5. The plugin tests pass on pytest 8.0.0 and on the locked version.
 6. The documented container recipe passes once, by hand, against a real container.
