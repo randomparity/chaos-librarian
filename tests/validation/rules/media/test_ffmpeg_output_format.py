@@ -76,11 +76,12 @@ def test_in_place_event_checks_the_current_path(minimal_scenario, action: str) -
     assert _paths(raw) == ["$.timeline[1].target"]
 
 
-def test_embed_subtitle_needs_a_subtitle_container(minimal_scenario) -> None:
-    """WHY: ffmpeg can write avi, but the materializer has no subtitle codec for it."""
+@pytest.mark.parametrize("container", ["avi", "webm"])
+def test_embed_subtitle_needs_a_subtitle_container(minimal_scenario, container: str) -> None:
+    """WHY: ffmpeg can write these, but the materializer has no subtitle codec for them."""
     raw = minimal_scenario(
         timeline=[
-            _event("remux_container", to_container="avi"),
+            _event("remux_container", to_container=container),
             _event("edit_metadata"),
             _event("embed_subtitle"),
         ]

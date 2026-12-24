@@ -84,9 +84,9 @@ SINGLE_FILE_IMAGE_EXTENSIONS: Final[frozenset[str]] = frozenset(
     {"avif", "bmp", "gif", "jpeg", "jpg", "jxl", "png", "tif", "tiff", "webp"}
 )
 # The containers that ``embed_subtitle`` can write, with ffmpeg's ``-c:s`` value for each.
+# webm is absent because ffmpeg accepts only WebVTT subtitles there.
 SUBTITLE_CODEC_BY_CONTAINER: Final[dict[str, str]] = {
     "mkv": "srt",
-    "webm": "srt",
     "mp4": "mov_text",
     "m4v": "mov_text",
     "mov": "mov_text",

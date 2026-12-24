@@ -672,7 +672,7 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     """ffmpeg muxes the sidecar into the asset; unlinks the sidecar after success.
 
     The output container's extension selects the in-container subtitle
-    codec via ``_subtitle_codec_for_container`` (mkv/webm → ``srt``;
+    codec via ``_subtitle_codec_for_container`` (mkv → ``srt``;
     mp4/m4v/mov → ``mov_text``; others raise ValueError, which is
     wrapped in MediaActionError). The sidecar file is unlinked only
     after the atomic rename succeeds — if ffmpeg fails, the sidecar

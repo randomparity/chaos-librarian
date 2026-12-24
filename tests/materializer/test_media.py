@@ -41,10 +41,6 @@ def test_subtitle_codec_mkv_uses_srt():
     assert _subtitle_codec_for_container("mkv") == "srt"
 
 
-def test_subtitle_codec_webm_uses_srt():
-    assert _subtitle_codec_for_container("webm") == "srt"
-
-
 def test_subtitle_codec_mp4_uses_mov_text():
     assert _subtitle_codec_for_container("mp4") == "mov_text"
 
@@ -57,9 +53,11 @@ def test_subtitle_codec_mov_uses_mov_text():
     assert _subtitle_codec_for_container("mov") == "mov_text"
 
 
-def test_subtitle_codec_unsupported_container_raises():
+@pytest.mark.parametrize("container", ["ogg", "webm"])
+def test_subtitle_codec_unsupported_container_raises(container: str):
+    """WHY webm: ffmpeg writes only WebVTT subtitles there, never the SRT sidecar's codec."""
     with pytest.raises(ValueError, match="unsupported"):
-        _subtitle_codec_for_container("ogg")
+        _subtitle_codec_for_container(container)
 
 
 def test_media_context_construction(tmp_path):
