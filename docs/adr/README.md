@@ -22,3 +22,6 @@ accepted; supersede rather than edit.
 | [0014](0014-static-track-dispositions.md) | Static bounded track dispositions | Accepted |
 | [0015](0015-format-tag-evidence.md) | Supported format-tag evidence | Accepted |
 | [0017](0017-explicit-adversarial-generation.md) | Explicit adversarial generation lane | Accepted |
+| [0018](0018-supported-python-api.md) | Supported Python API | Accepted |
+| [0019](0019-entity-ids-are-safe-file-names.md) | Entity ids are safe file names | Accepted |
+| [0020](0020-opt-in-pytest-plugin.md) | Opt-in pytest plugin | Accepted |

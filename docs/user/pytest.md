@@ -27,8 +27,8 @@ with a `[tool.pytest.ini_options]` table. This `pytest.ini` is enough:
 addopts = --strict-markers
 ```
 
-Without an ini file, running pytest from a test subdirectory does not load the parent
-`conftest.py`, so the plugin stays off. pytest then does not find the `chaos_run`
+Without an ini file, running pytest from a test subdirectory may not load the parent
+`conftest.py`, which leaves the plugin off. pytest then does not find the `chaos_run`
 fixture, and `--strict-markers` rejects the `chaos_library` marker.
 
 ## Use a Library in One Test
