@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from chaos_librarian import api
 from chaos_librarian.cli.app import app
-from chaos_librarian.cli.commands import step as step_cmd
 from chaos_librarian.contract.materialization import ToolchainInfo
 from chaos_librarian.contract.replay_bundle import (
     ExecutionMode,
@@ -99,7 +99,7 @@ class TestStepHappyPath:
         def fail_append(*_args: object, **_kwargs: object) -> None:
             raise OSError("journal locked")
 
-        monkeypatch.setattr(step_cmd, "append_step", fail_append)
+        monkeypatch.setattr(api, "append_step", fail_append)
 
         result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
 
