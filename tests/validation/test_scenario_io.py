@@ -55,6 +55,23 @@ class TestLoadScenarioHappyPath:
         assert index.lookup(("timeline", 99, "at")) is None
 
 
+class TestBinaryScalars:
+    """A binary scalar loads as the text the scenario model reads from it.
+
+    WHY: semantic rules look at the raw tree. If it held bytes, they would skip a
+    value that the engine then uses as text.
+    """
+
+    def test_utf8_becomes_text(self, tmp_path: Path) -> None:
+        path = _write(tmp_path, "a: !!binary dGV4dA==\nb:\n  - !!binary dGV4dA==\n")
+        assert load_scenario(path)[0] == {"a": "text", "b": ["text"]}
+
+    def test_other_bytes_stay_bytes(self, tmp_path: Path) -> None:
+        """The shape pass rejects them, because the model cannot read them as text."""
+        path = _write(tmp_path, "a: !!binary /w==\n")
+        assert load_scenario(path)[0] == {"a": b"\xff"}
+
+
 class TestLoadScenarioErrors:
     """YAML syntax errors are surfaced as ScenarioLoadError with line/col.
 

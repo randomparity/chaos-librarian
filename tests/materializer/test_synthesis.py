@@ -177,14 +177,14 @@ timeline: []
     assert all(sidecar.content_hash is not None for sidecar in artifacts.current_manifest.sidecars)
 
 
-def test_materialize_assets_phase_a_passes_rendered_path_for_unsafe_asset_id(
+def test_materialize_assets_phase_a_passes_rendered_path_not_asset_id(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     run_input = prepare_run_input_from_bytes(
         raw_bytes=b"""\
 schema_version: 37
-scenario_id: unsafe-id-materialize
+scenario_id: other-id-materialize
 seed: 1
 duration_scale: short
 library:
@@ -201,7 +201,7 @@ movies:
         bundle:
           id: bundle_safe
           assets:
-            - id: ../../../escape
+            - id: asset_other
               role: main
               container: mkv
               duration_seconds: 1
@@ -218,7 +218,7 @@ series: []
 artists: []
 timeline: []
 """,
-        source_label="test:unsafe-id-materialize.yaml",
+        source_label="test:other-id-materialize.yaml",
     )
     validation_report = run_validation(run_input)
     assert validation_report.ok

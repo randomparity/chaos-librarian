@@ -110,7 +110,22 @@ def _walk(
         return _walk_map(node, path_so_far, index)
     if isinstance(node, CommentedSeq):
         return _walk_seq(node, path_so_far, index)
+    if isinstance(node, bytes):
+        return _binary_scalar_text(node)
     return node
+
+
+def _binary_scalar_text(value: bytes) -> str | bytes:
+    """Return the text the scenario model reads from a YAML binary scalar.
+
+    Semantic rules check the raw tree and skip values that are not text, so they must
+    see what the model sees. Bytes that are not UTF-8 stay as they are; the model
+    rejects them.
+    """
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return value
 
 
 def _walk_map(

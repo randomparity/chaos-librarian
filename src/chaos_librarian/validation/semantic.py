@@ -44,6 +44,7 @@ from chaos_librarian.validation.rules.paths.asset_path_safety import (
     rule_asset_id_container_safe,
     rule_remux_container_safe,
 )
+from chaos_librarian.validation.rules.paths.entity_id_safety import rule_entity_id_safe
 from chaos_librarian.validation.rules.paths.path_containment import rule_path_containment
 from chaos_librarian.validation.rules.paths.path_duplicate import rule_path_duplicate
 from chaos_librarian.validation.rules.paths.symlink_target import rule_symlink_target_escape
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
 
 _RULES: list[Rule] = [
     rule_id_duplicate,
+    rule_entity_id_safe,
     rule_path_duplicate,
     rule_duration_syntax,
     rule_target_unknown,
