@@ -13,6 +13,9 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "run-functional-test.sh"
 
+# Only stops a hung script, so it is far above the normal run time of a few seconds.
+SCRIPT_HANG_LIMIT_SECONDS = 120
+
 
 def test_functional_script_is_executable_shell() -> None:
     """The checked-in runner should be executable and parse as Bash."""
@@ -122,7 +125,7 @@ def test_functional_script_requires_media_mutation_readiness(
         capture_output=True,
         env=env,
         text=True,
-        timeout=4,
+        timeout=SCRIPT_HANG_LIMIT_SECONDS,
     )
 
     assert result.returncode == 4
@@ -134,7 +137,7 @@ def test_functional_script_requires_media_mutation_readiness(
 def test_wall_clock_failure_prints_child_output_without_library_timeout(
     tmp_path: Path, python_executable: Path
 ) -> None:
-    """A failed wall-clock child should surface its captured output promptly."""
+    """A failed wall-clock child should be reported without waiting for the library."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_uv = fake_bin / "uv"
@@ -276,14 +279,23 @@ def test_wall_clock_failure_prints_child_output_without_library_timeout(
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
 
+    # Put the library deadline out of reach, so that a script which waits for it always
+    # hits the hang limit, however busy the machine is.
+    source = SCRIPT.read_text(encoding="utf-8")
+    deadline = "SECONDS + 45"
+    assert source.count(deadline) == 1
+    script = tmp_path / "scripts" / SCRIPT.name
+    script.parent.mkdir()
+    script.write_text(source.replace(deadline, "SECONDS + 86400"), encoding="utf-8")
+
     try:
         result = subprocess.run(
-            [str(SCRIPT)],
+            ["bash", str(script)],
             check=False,
             capture_output=True,
             env=env,
             text=True,
-            timeout=4,
+            timeout=SCRIPT_HANG_LIMIT_SECONDS,
         )
     except subprocess.TimeoutExpired:
         pytest.fail("runner waited for library timeout instead of surfacing child failure")
