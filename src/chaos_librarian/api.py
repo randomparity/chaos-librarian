@@ -114,8 +114,8 @@ def plan(scenario: StrPath, out: StrPath, *, steps: int | None = None) -> Librar
         ScenarioLoadError: The scenario cannot be read or parsed.
         ScenarioValidationError: The scenario is invalid; see ``validation_report``.
         MaterializationWriteError: ``out`` exists or cannot be written.
-        ValueError: ``steps`` is negative, or the scenario is not UTF-8 or uses
-            something the engine cannot plan.
+        ValueError: ``steps`` is negative, or the scenario has an encoding,
+            value or feature that the loader or engine cannot handle.
     """
     run_dir = Path(out)
     artifacts = plan_fixture(Path(scenario), run_dir, steps=steps)

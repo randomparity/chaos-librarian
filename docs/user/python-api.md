@@ -94,10 +94,12 @@ Findings do not raise; check `report.ok`. These failures raise a
 
 Two kinds of failure raise built-in exceptions instead:
 
-- `ValueError`: a bad `steps`, `count`, `duration`, `speed` or `mode`; a scenario or
-  stored file that is not UTF-8; or a valid scenario that the engine cannot plan yet.
+- `ValueError`: a bad `steps`, `count`, `duration`, `speed` or `mode`; a stored file
+  that is damaged or not UTF-8, including when you read `manifest`; or a scenario that
+  the loader or engine cannot handle. Some unusual encodings and malformed values, such
+  as an impossible date, raise this instead of `ScenarioLoadError`.
 - `OSError`: `materialize` or `run` cannot read or write a media file, or `step`
-  cannot read a stored file.
+  or `manifest` cannot read a stored file.
 
 ## Trusted Input
 

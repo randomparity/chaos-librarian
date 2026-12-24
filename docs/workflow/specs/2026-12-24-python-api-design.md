@@ -56,7 +56,7 @@ It reuses `ScenarioValidationError` for a `plan` of an invalid scenario and
 `MaterializationWriteError` (`operation`, `path`, `cause`) for a failed write in
 `plan` or `step`. Other existing exceptions pass through, including `OSError` for
 media files that cannot be read or written, and `ValueError` for run files that are
-not UTF-8 and scenarios the engine cannot plan. Bad `steps`, `count`, `duration`, `speed` or `mode` values raise
+not UTF-8 and scenarios the loader or engine cannot handle. Bad `steps`, `count`, `duration`, `speed` or `mode` values raise
 `ValueError`.
 A missing or unreadable `scenario.yaml`, or an unreadable `journal.jsonl`, raises
 `OSError` from `step`, as today. A missing `journal.jsonl` still counts as empty.
@@ -106,9 +106,10 @@ upper bound needs the suite run at the new version.
 
 - Boundaries added: none. The API runs with the caller's own privileges. Widened:
   the dependency versions an installer may choose.
-- Actors: a compromised dependency release. The author of a scenario or run directory
-  is trusted, as in earlier specs: existing checks catch mistakes and damage, but
-  they do not contain a hostile scenario or run directory. The user guide says so.
+- Actors: a compromised dependency release. This spec trusts the author of a scenario
+  or run directory, because existing checks do not contain a hostile one. The user
+  guide says so. ADR 0012 treats the author as untrusted for `import_source` paths;
+  those checks stay in force.
 - Controls: CI installs hashed versions from `uv.lock` while the lock is current. It
   does not pass `--locked`, so a stale lock is updated rather than rejected.
 - Out of scope: caller-chosen `out` and `run_dir` values, which are trusted as the
