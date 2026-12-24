@@ -97,8 +97,9 @@ class TestPackageSurface:
     def test_package_ships_a_typing_marker(self) -> None:
         assert files("chaos_librarian").joinpath("py.typed").is_file()
 
-    def test_import_does_not_load_the_cli(self) -> None:
-        code = "import sys, chaos_librarian; sys.exit('typer' in sys.modules)"
+    @pytest.mark.parametrize("module", ["typer", "pytest"])
+    def test_import_does_not_load_the_cli_or_pytest(self, module: str) -> None:
+        code = f"import sys, chaos_librarian; sys.exit({module!r} in sys.modules)"
         assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 

@@ -8,6 +8,8 @@ materialization, and adapter comparison consume those models.
 
 - `__init__.py`: the supported Python API. Its `__all__` is a compatibility contract
   ([ADR 0018](../adr/0018-supported-python-api.md)).
+- `testing.py`: the opt-in pytest plugin, the one supported submodule
+  ([ADR 0020](../adr/0020-opt-in-pytest-plugin.md)).
 - `api.py`: implementation of that API. The CLI `plan` and `step` commands call it.
 - `contract/`: Pydantic source of truth for public schemas, including scenario,
   manifest, journal, replay bundle, reports, capabilities, observed state, and

@@ -1,6 +1,7 @@
 """Chaos Librarian: scenario-driven synthetic media library simulator.
 
-``__all__`` is the supported Python API (ADR 0018). Submodules are internal.
+``__all__`` is the supported Python API (ADR 0018). Submodules are internal, except
+the opt-in pytest plugin ``chaos_librarian.testing`` (ADR 0020).
 """
 
 # The engine and materializer import this while the imports below run.
