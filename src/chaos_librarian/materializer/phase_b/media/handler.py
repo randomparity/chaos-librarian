@@ -38,7 +38,11 @@ from chaos_librarian.contract.scenario import (
     TimelineActionName,
 )
 from chaos_librarian.materializer.errors import MediaActionError
-from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_file
+from chaos_librarian.materializer.phase_b.content import (
+    create_temp_sibling,
+    hash_file,
+    single_file_output_args,
+)
 from chaos_librarian.materializer.phase_b.media.sidecar_bytes import (
     cue_payload,
     encode_subtitle_body,
@@ -518,7 +522,7 @@ def _apply_reencode_video(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -564,7 +568,7 @@ def _apply_reencode_audio(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -608,9 +612,8 @@ def _apply_remux_container(ctx: MediaPhaseBContext, entry: JournalEntry) -> Medi
         "-c",
         "copy",
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     action = _run_and_finalize_version_action(
         ctx,
         entry,
@@ -661,7 +664,7 @@ def _apply_edit_metadata(ctx: MediaPhaseBContext, entry: JournalEntry) -> MediaA
         "0",
         *metadata_args,
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     return _run_and_finalize_version_action(
         ctx,
@@ -722,7 +725,7 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         "-c:s",
         subtitle_codec,
         *BITEXACT_FLAGS,
-        str(temp_output),
+        *single_file_output_args(temp_output),
     ]
     action = _run_and_finalize_version_action(
         ctx,
@@ -848,6 +851,8 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
         "-c:s",
         "srt",
         *BITEXACT_FLAGS,
+        "-f",
+        "srt",
         str(temp_output),
     ]
     started = time.monotonic_ns()
@@ -859,7 +864,6 @@ def _apply_extract_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Med
         failure_label="extract_subtitle",
         asset_id=_target_asset_id(entry),
     )
-    sidecar_path.parent.mkdir(parents=True, exist_ok=True)
     temp_output.replace(sidecar_path)
     new_hash = hash_file(sidecar_path)
     sidecar_id = str(delta["sidecar_id"])
@@ -961,13 +965,11 @@ def _write_updated_sidecar(
         )
         return None
     if sidecar.kind is SidecarKind.NFO:
-        temp_output.parent.mkdir(parents=True, exist_ok=True)
         temp_output.write_bytes(
             regenerate_nfo_sidecar_bytes(sidecar_id=sidecar_id, body=sidecar.body)
         )
         return None
     if sidecar.kind is SidecarKind.CUE:
-        temp_output.parent.mkdir(parents=True, exist_ok=True)
         temp_output.write_bytes(
             regenerate_cue_sidecar_bytes(sidecar_id=sidecar_id, body=sidecar.body)
         )
@@ -1006,7 +1008,6 @@ def _write_updated_subtitle_sidecar(
             cause=ValueError("subtitle sidecar requires language"),
             asset_id=sidecar.asset_id,
         )
-    temp_output.parent.mkdir(parents=True, exist_ok=True)
     temp_output.write_bytes(
         regenerate_subtitle_sidecar_bytes(
             language=sidecar.language,
@@ -1032,7 +1033,6 @@ def _write_updated_poster_sidecar(
         event_id=entry.event_id,
         resolved_seed=ctx.resolved_seed,
     )
-    temp_output.parent.mkdir(parents=True, exist_ok=True)
     argv = poster_ffmpeg_argv(
         output_path=temp_output,
         resolved_seed=perturbed_seed,
@@ -1089,7 +1089,6 @@ def _apply_create_sidecar(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
         image_format=_optional_poster_image_format(delta.get("image_format")),
     )
     started = time.monotonic_ns()
-    sidecar_path.parent.mkdir(parents=True, exist_ok=True)
     result = _write_create_sidecar_body(
         ctx=ctx,
         entry=entry,

@@ -908,6 +908,8 @@ def _run_cover_art_prelude(
         f"color=c={color}:s={COVER_ART_SIZE}",
         "-frames:v",
         "1",
+        "-update",
+        "1",
         str(output_path),
     ]
     invocation, stderr_tail = run_ffmpeg(argv, ffmpeg_version=caps.ffmpeg.version or "unknown")

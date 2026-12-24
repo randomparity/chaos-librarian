@@ -1852,3 +1852,41 @@ def test_output_folder_outside_the_library_is_refused(media_ctx, tmp_path, actio
 
     assert isinstance(exc_info.value.cause, PathContainmentError)
     assert list((tmp_path / "other").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        TimelineActionName.REENCODE_VIDEO,
+        TimelineActionName.REENCODE_AUDIO,
+        TimelineActionName.REMUX_CONTAINER,
+        TimelineActionName.EDIT_METADATA,
+        TimelineActionName.CREATE_SIDECAR,
+    ],
+)
+def test_output_format_with_several_files_is_refused(monkeypatch, media_ctx, tmp_path, action):
+    """WHY: only the reserved temporary file is known to be free."""
+    calls: list[list[str]] = []
+    monkeypatch.setattr(media_module, "run_ffmpeg", lambda argv, **_kwargs: calls.append(argv))
+    delta = {
+        "input_path": "a0.mkv",
+        "output_path": "a0.m3u8",
+        "resolution": "sd",
+        "codec": "h264",
+        "to_channels": "stereo",
+        "fields": {"title": "x"},
+        "sidecar_path": "a0.m3u8",
+        "sidecar_id": "sidecar_new",
+        "kind": "poster",
+        "media_type": "video",
+    }
+    if action is TimelineActionName.CREATE_SIDECAR:
+        del delta["codec"]
+
+    with pytest.raises(MediaActionError) as exc_info:
+        apply_media_action(
+            media_ctx, _atomic_entry(event_id="ev", action=action, target="a0", state_delta=delta)
+        )
+
+    assert "unsupported ffmpeg output extension" in str(exc_info.value.cause)
+    assert calls == []

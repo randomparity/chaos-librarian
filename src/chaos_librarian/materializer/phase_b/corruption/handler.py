@@ -19,7 +19,12 @@ from chaos_librarian.contract.paths import locate_under_library
 from chaos_librarian.contract.profiles import CorruptionProbeOutcome
 from chaos_librarian.contract.scenario import TagCorruptionFlavor, TimelineActionName
 from chaos_librarian.materializer.errors import CorruptionActionError, ProbeParseError
-from chaos_librarian.materializer.phase_b.content import create_temp_sibling, hash_bytes, hash_file
+from chaos_librarian.materializer.phase_b.content import (
+    create_temp_sibling,
+    hash_bytes,
+    hash_file,
+    single_file_output_args,
+)
 from chaos_librarian.materializer.phase_b.corruption.bytes import (
     malformed_id3_header,
     overwrite_range,
@@ -442,7 +447,7 @@ def _run_invalid_duration_copy(
         "copy",
         "-metadata",
         f"duration={value}",
-        str(output_path),
+        *single_file_output_args(output_path),
     ]
     invocation, stderr_tail = run_ffmpeg(argv, ffmpeg_version=ctx.ffmpeg_version)
     invocation_index = len(ctx.invocations)

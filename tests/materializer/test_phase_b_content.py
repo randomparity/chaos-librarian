@@ -12,6 +12,7 @@ from chaos_librarian.materializer.phase_b.content import (
     create_temp_sibling,
     hash_bytes,
     hash_file,
+    single_file_output_args,
 )
 
 
@@ -62,3 +63,19 @@ def test_create_temp_sibling_fails_when_every_name_is_taken(
 
     with pytest.raises(FileExistsError, match=r"beside asset\.mkv"):
         create_temp_sibling(tmp_path / "asset.mkv", 42)
+
+
+@pytest.mark.parametrize("name", ["a.mkv", "a.MP4", "a.flac", "a.ts"])
+def test_container_output_is_named_without_extra_options(name: str) -> None:
+    assert single_file_output_args(Path(name)) == [name]
+
+
+@pytest.mark.parametrize("name", ["a.png", "a.JPG", "a.webp"])
+def test_image_output_name_is_literal(name: str) -> None:
+    assert single_file_output_args(Path(name)) == ["-update", "1", name]
+
+
+@pytest.mark.parametrize("name", ["a.m3u8", "a.mpd", "a"])
+def test_output_that_is_not_a_single_file_format_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="unsupported ffmpeg output extension"):
+        single_file_output_args(Path(name))
