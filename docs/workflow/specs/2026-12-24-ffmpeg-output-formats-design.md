@@ -90,6 +90,9 @@ Other extensions that ffmpeg can write, such as `m2ts`, `flv` or `ogg`, already 
 ## Compatibility
 
 There is no schema, command line or journal change, and no new error code. Scenarios that
-`materialize` could not complete now fail in `validate`. `plan` rejects them too, and `step`,
-`replay` and `visualize` reject an existing plan-only run or bundle that holds one, because
-they run the same validation.
+`materialize` could not complete now fail in `validate`. Every command runs the same
+validation, so these also stop working with such a scenario:
+
+- `plan`, and `run` when its duration ends before the event;
+- `step` and `replay` for an existing plan-only run or bundle; and
+- `visualize` for an existing run of any kind, including one that completed before #289.
