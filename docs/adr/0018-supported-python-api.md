@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-24 operator approval for issue #271).
+Accepted (2026-12-24, issue #271). The operator approved the scope, the exclusions
+and the dependency ranges; merging the pull request approves the other decisions.
 
 ## Context
 
@@ -18,8 +19,8 @@ stopped the package from sharing an environment with a consumer.
    handle, the types they take or return, and the exceptions a caller handles.
    The spec holds the exact list and a test enforces it. Every submodule,
    including `chaos_librarian.api` and `chaos_librarian.adapter`, stays internal.
-2. Contract models (`Manifest`, `ObservedState`, `DivergenceReport`) follow their
-   schema versions. Callers build `ObservedState` with `model_validate`, so nested
+2. Contract models (`Manifest`, `ObservedState`, `DivergenceReport`, and the journal
+   entries and replay bundle inside `StepResult`) follow their schema versions. Callers build `ObservedState` with `model_validate`, so nested
    model classes need no export. For `StepResult`, the supported attributes are
    `new_entries`, `new_current_manifest`, `new_replay_bundle`, `steps_applied`,
    `steps_remaining` and `done`; `new_report_set` is internal.
