@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from chaos_librarian import api
 from chaos_librarian.cli.app import app
-from chaos_librarian.cli.commands import plan as plan_cmd
 
 runner = CliRunner()
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "scenarios"
@@ -49,7 +49,7 @@ class TestPlanExitCodes:
         def fail_write(*_args: object, **_kwargs: object) -> None:
             raise OSError("staging unavailable")
 
-        monkeypatch.setattr(plan_cmd, "write_fixture", fail_write)
+        monkeypatch.setattr(api, "write_fixture", fail_write)
 
         result = runner.invoke(
             app,

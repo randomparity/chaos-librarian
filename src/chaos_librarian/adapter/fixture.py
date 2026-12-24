@@ -35,6 +35,7 @@ from chaos_librarian.contract.reports import (
 )
 from chaos_librarian.contract.run_sentinel import SENTINEL_FILENAME, RunSentinel
 from chaos_librarian.engine.journal_io import serialize_journal_bytes
+from chaos_librarian.engine.step import SentinelInvalidError
 from chaos_librarian.errors import ChaosLibrarianError
 from chaos_librarian.validation import prepare_run_input_from_bytes
 
@@ -72,10 +73,6 @@ class OracleFixture:
     current_manifest: Manifest
     journal: tuple[JournalEntry, ...]
     reports: OracleReports
-
-
-class SentinelInvalidError(ChaosLibrarianError):
-    """Raised when a run-directory sentinel is missing or unparseable."""
 
 
 def load_fixture(run_dir: Path) -> OracleFixture:

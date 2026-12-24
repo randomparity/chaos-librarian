@@ -40,6 +40,7 @@ USER_DOCS = [
     "user/commands.md",
     "user/run-artifacts.md",
     "user/integration.md",
+    "user/python-api.md",
     "user/troubleshooting.md",
 ]
 

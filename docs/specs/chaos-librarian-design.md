@@ -39,11 +39,14 @@ The stable contract is:
 - materialization report schema (JSON)
 - CLI commands and exit codes
 - fixture directory layout
+- Python names in `chaos_librarian.__all__`: the functions `plan`, `step`,
+  `materialize`, `run` and `compare`, the `LibraryRun` handle, and the types and
+  exceptions they use (ADR 0018)
 
-The main application consumes the outputs as JSON via the exported JSON Schema
-artifacts shipped alongside the tool. It should not depend on internal
-Chaos Librarian Python types, although a Python adapter convenience package is
-shipped in a later sprint.
+Consumers in any language can read the outputs as JSON, using the exported JSON
+Schema artifacts shipped alongside the tool. Python consumers can import the names
+above from `chaos_librarian`. No consumer should depend on any other Chaos
+Librarian Python name; every submodule is internal.
 
 ## Design Principles
 
@@ -1143,7 +1146,8 @@ Exit criteria:
 
 Deliverables:
 
-- `chaos_librarian.adapter` Python package for consumers
+- Internal `chaos_librarian.adapter` package; consumers call
+  `chaos_librarian.compare` (ADR 0018)
 - Comparison report format (`divergence.schema.json`)
 - Example test recipes for scanner, prober, watcher
 - Daemon churn test recipe

@@ -82,6 +82,7 @@ The plan command writes a self-contained fixture directory with
 - [CLI commands](docs/user/commands.md)
 - [Run artifacts](docs/user/run-artifacts.md)
 - [Integration guide](docs/user/integration.md)
+- [Python API](docs/user/python-api.md)
 - [Developer architecture](docs/developer/architecture.md)
 - [Contract reference](docs/contract/schema-reference.md)
 

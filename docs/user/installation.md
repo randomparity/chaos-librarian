@@ -14,6 +14,16 @@ uv sync
 uv run chaos-librarian --help
 ```
 
+## Use As A Dependency
+
+```bash
+uv add "chaos-librarian @ git+https://github.com/randomparity/chaos-librarian"
+```
+
+The package declares version ranges for its runtime dependencies, so it can share an
+environment with your application. CI tests the versions in `uv.lock`; other versions
+inside the ranges are expected to work but are not tested on each change.
+
 ## Capability Check
 
 ```bash

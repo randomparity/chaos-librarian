@@ -12,6 +12,7 @@ changing Chaos Librarian itself.
 - [Commands](user/commands.md)
 - [Run artifacts](user/run-artifacts.md)
 - [Integration](user/integration.md)
+- [Python API](user/python-api.md)
 - [Troubleshooting](user/troubleshooting.md)
 
 ## Developer Guides

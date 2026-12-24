@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from chaos_librarian import api
 from chaos_librarian.cli.app import app
-from chaos_librarian.cli.commands import step as step_cmd
 from chaos_librarian.contract.materialization import ToolchainInfo
 from chaos_librarian.contract.replay_bundle import (
     ExecutionMode,
@@ -99,7 +99,7 @@ class TestStepHappyPath:
         def fail_append(*_args: object, **_kwargs: object) -> None:
             raise OSError("journal locked")
 
-        monkeypatch.setattr(step_cmd, "append_step", fail_append)
+        monkeypatch.setattr(api, "append_step", fail_append)
 
         result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
 
@@ -125,16 +125,26 @@ class TestStepErrors:
 
     def test_missing_sentinel(self, tmp_path: Path) -> None:
         paused = _make_paused(tmp_path)
-        (paused / ".chaos-librarian-run").unlink()
-        result = runner.invoke(app, ["step", str(paused), "--next", "1"])
+        sentinel_path = paused / ".chaos-librarian-run"
+        sentinel_path.unlink()
+        result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
         assert result.exit_code == 7
+        assert json.loads(result.stderr) == {
+            "error_code": "E_SENTINEL_INVALID",
+            "message": f"sentinel missing: {sentinel_path}",
+        }
 
     def test_tampered_scenario(self, tmp_path: Path) -> None:
         paused = _make_paused(tmp_path)
         sp = paused / "scenario.yaml"
         sp.write_text(sp.read_text() + "\n# tamper\n")
-        result = runner.invoke(app, ["step", str(paused), "--next", "1"])
+        result = runner.invoke(app, ["step", str(paused), "--next", "1", "--json"])
         assert result.exit_code == 7
+        payload = json.loads(result.stderr)
+        assert payload["error_code"] == "E_SCENARIO_TAMPERED"
+        recorded = json.loads((paused / "replay.json").read_text())["run_id"]
+        assert payload["details"]["recorded_run_id"] == recorded
+        assert payload["details"]["recomputed_run_id"] != recorded
 
     def test_corrupt_journal(self, tmp_path: Path) -> None:
         # Need a journal with entries to corrupt — use --steps 1
@@ -151,8 +161,13 @@ class TestStepErrors:
             ],
         )
         (out / "journal.jsonl").write_text("{not json\n")
-        result = runner.invoke(app, ["step", str(out), "--next", "1"])
+        result = runner.invoke(app, ["step", str(out), "--next", "1", "--json"])
         assert result.exit_code == 1
+        payload = json.loads(result.stderr)
+        assert payload["error_code"] == "E_JOURNAL_CORRUPT"
+        assert payload["details"]["kind"] == "parse"
+        assert payload["details"]["line"] == 1
+        assert payload["details"]["detail"]
 
     def test_step_refuses_in_progress_sentinel(self, tmp_path: Path) -> None:
         """WHY: a partial materialize run-dir must not be advanced by step;

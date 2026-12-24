@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from chaos_librarian.api import plan_fixture
 from chaos_librarian.cli._envelope import (
     E_PLAN_WRITE_FAILED,
     emit_cli_operation_error,
@@ -16,8 +17,8 @@ from chaos_librarian.cli._envelope import (
 )
 from chaos_librarian.cli._render import validate_new_out_path
 from chaos_librarian.cli.app import app
-from chaos_librarian.engine import PlanArtifacts, run_plan, write_fixture
-from chaos_librarian.validation import prepare_run_input, run_validation
+from chaos_librarian.engine import PlanArtifacts
+from chaos_librarian.materializer import MaterializationWriteError, ScenarioValidationError
 from chaos_librarian.validation.scenario_io import ScenarioLoadError
 
 
@@ -30,28 +31,22 @@ def plan(
 ) -> None:
     """Plan a scenario without creating media."""
     try:
-        run_input = prepare_run_input(scenario)
+        artifacts = plan_fixture(scenario, out, steps=steps)
     except ScenarioLoadError as exc:
         report = synthesize_yaml_parse_report(scenario, exc)
         emit_failure(report, json_output=json_output)
         raise typer.Exit(code=3) from exc
-
-    report = run_validation(run_input)
-    if not report.ok:
-        emit_failure(report, json_output=json_output)
-        raise typer.Exit(code=3)
-
-    artifacts = run_plan(run_input=run_input, validation_report=report, steps_limit=steps)
-    try:
-        write_fixture(out, artifacts, run_input.raw_bytes)
-    except OSError as exc:
+    except ScenarioValidationError as exc:
+        emit_failure(exc.validation_report, json_output=json_output)
+        raise typer.Exit(code=3) from exc
+    except MaterializationWriteError as exc:
         emit_cli_operation_error(
             error_code=E_PLAN_WRITE_FAILED,
-            message=f"plan failed to write fixture {out}: {exc}",
+            message=f"plan failed to write fixture {out}: {exc.cause}",
             json_output=json_output,
-            operation="write_fixture",
+            operation=exc.operation,
             path=out,
-            exc=exc,
+            exc=exc.cause,
         )
         raise typer.Exit(code=1) from exc
 
