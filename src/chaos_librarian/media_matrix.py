@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from pathlib import PurePath
 from typing import Final
 
 SUPPORTED_VIDEO_CODECS_BY_CONTAINER: Final[dict[str, frozenset[str]]] = {
@@ -71,6 +72,30 @@ RESOLUTION_SWITCH_VIDEO_SEQUENCE: Final = "sd_to_hd"
 IMPORT_VIDEO_CONTAINERS: Final[frozenset[str]] = frozenset(
     {"mkv", "mp4", "webm", "avi", "mov", "ts", "m4v", "wmv", "mpg", "mpeg"}
 )
+
+# Extensions that ffmpeg may write (#291). It derives other file names from playlist and
+# segment formats and opens them unchecked, so add a format only after a check that ffmpeg
+# creates the given file and no other, also for a name that contains ``%d``.
+SINGLE_FILE_CONTAINER_EXTENSIONS: Final[frozenset[str]] = (
+    SUPPORTED_CONTAINERS | IMPORT_VIDEO_CONTAINERS | {"mka", "nut"}
+)
+# These also need ``-update 1``: the image writer otherwise reads ``%d`` as a pattern.
+SINGLE_FILE_IMAGE_EXTENSIONS: Final[frozenset[str]] = frozenset(
+    {"avif", "bmp", "gif", "jpeg", "jpg", "jxl", "png", "tif", "tiff", "webp"}
+)
+# The containers that ``embed_subtitle`` can write, with ffmpeg's ``-c:s`` value for each.
+SUBTITLE_CODEC_BY_CONTAINER: Final[dict[str, str]] = {
+    "mkv": "srt",
+    "webm": "srt",
+    "mp4": "mov_text",
+    "m4v": "mov_text",
+    "mov": "mov_text",
+}
+
+
+def ffmpeg_output_extension(path: PurePath) -> str:
+    """Return the extension that selects ffmpeg's output format, in lower case, no dot."""
+    return path.suffix.lstrip(".").lower()
 
 
 DISPOSITION_UNSUPPORTED_ACTIONS: Final = frozenset(

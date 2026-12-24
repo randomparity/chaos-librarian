@@ -6,12 +6,14 @@ import hashlib
 from pathlib import Path
 from typing import Final
 
-from chaos_librarian.media_matrix import IMPORT_VIDEO_CONTAINERS, SUPPORTED_CONTAINERS
+from chaos_librarian.media_matrix import (
+    SINGLE_FILE_CONTAINER_EXTENSIONS,
+    SINGLE_FILE_IMAGE_EXTENSIONS,
+    ffmpeg_output_extension,
+)
 
 _SHA256_PREFIX: Final = "sha256:"
 _TEMP_SIBLING_ATTEMPTS: Final = 100
-_CONTAINER_EXTENSIONS: Final = SUPPORTED_CONTAINERS | IMPORT_VIDEO_CONTAINERS
-_IMAGE_EXTENSIONS: Final = frozenset({"bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff", "webp"})
 
 
 def hash_bytes(data: bytes) -> str:
@@ -52,9 +54,9 @@ def single_file_output_args(output_path: Path) -> list[str]:
     Raises:
         ValueError: If the extension is not a known single-file format.
     """
-    extension = output_path.suffix.lstrip(".").lower()
-    if extension in _CONTAINER_EXTENSIONS:
+    extension = ffmpeg_output_extension(output_path)
+    if extension in SINGLE_FILE_CONTAINER_EXTENSIONS:
         return [str(output_path)]
-    if extension in _IMAGE_EXTENSIONS:
+    if extension in SINGLE_FILE_IMAGE_EXTENSIONS:
         return ["-update", "1", str(output_path)]
     raise ValueError(f"unsupported ffmpeg output extension: {output_path.suffix!r}")
