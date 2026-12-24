@@ -4,7 +4,8 @@ Chaos Librarian emits neutral oracle artifacts. It does not know the consumer
 application database schema, ingest policy, or watcher implementation.
 
 Consumers export `observed-state.json` using the observed-state contract, then
-pass that export to `compare`.
+pass that export to `compare`. Python consumers can do both in one process with the
+[Python API](python-api.md).
 
 ## Scanner and Prober Final-State Flow
 
