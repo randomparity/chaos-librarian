@@ -51,8 +51,10 @@ from chaos_librarian.materializer.phase_b.content import create_temp_sibling, ha
 __all__ = [
     "FilesystemPhaseBContext",
     "apply_filesystem_action",
+    "file_identity",
     "make_filesystem_phase_b_context",
     "promote_slow_copy",
+    "require_staged_file",
     "supports_filesystem_action",
 ]
 
@@ -62,7 +64,7 @@ class _PendingSlowCopy:
     asset_id: str
     initial_path: str
     temp_path: str
-    staged: os.stat_result
+    staged: tuple[int, ...]
 
 
 @dataclass(slots=True)
@@ -485,7 +487,7 @@ def _slow_copy_start(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> Files
         asset_id=asset_id,
         initial_path=initial_path,
         temp_path=temp_path,
-        staged=dst.lstat(),
+        staged=file_identity(dst),
     )
     return FilesystemAction(
         event_id=entry.event_id,
@@ -511,9 +513,9 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
         raise ChaosLibrarianValueError(f"{entry.event_id} is not a committed slow_copy entry")
     pending = ctx.pending_slow_copy.pop(entry.related_event_id)
     final_path = str(entry.state_delta["final_path"])
-    staged = locate_under_library(Path(pending.temp_path), ctx.library_root)
-    if _file_identity(staged.lstat()) != _file_identity(pending.staged):
-        raise FileExistsError(f"slow_copy temp_path was replaced: {pending.temp_path}")
+    require_staged_file(
+        locate_under_library(Path(pending.temp_path), ctx.library_root), pending.staged
+    )
     promote_slow_copy(
         library_root=ctx.library_root,
         initial_path=pending.initial_path,
@@ -531,8 +533,9 @@ def _slow_copy_commit(ctx: FilesystemPhaseBContext, entry: JournalEntry) -> File
     )
 
 
-def _file_identity(status: os.stat_result) -> tuple[int, ...]:
+def file_identity(path: Path) -> tuple[int, ...]:
     """Identify a file; the inode number alone can be reused after a removal."""
+    status = path.lstat()
     return (
         status.st_dev,
         status.st_ino,
@@ -540,6 +543,12 @@ def _file_identity(status: os.stat_result) -> tuple[int, ...]:
         status.st_size,
         status.st_mtime_ns,
     )
+
+
+def require_staged_file(path: Path, staged: tuple[int, ...]) -> None:
+    """Refuse a slow copy whose temporary file another event has replaced."""
+    if file_identity(path) != staged:
+        raise FileExistsError(f"slow_copy temp_path was replaced: {path.name}")
 
 
 def promote_slow_copy(

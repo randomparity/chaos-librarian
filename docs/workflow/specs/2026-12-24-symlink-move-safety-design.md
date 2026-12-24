@@ -54,16 +54,19 @@ This covers the filesystem, slow-copy, media, sidecar and corruption handlers in
 ### Temporary and restored files
 
 - Each media, sidecar and corruption temporary file is created exclusively before it is
-  written. The first name tried is today's `<stem>.tmp.<seed><suffix>`, so recorded
-  commands do not change. If anything has that name, including a dangling link, the next
+  written. The first name tried is today's `<stem>.tmp.<seed><suffix>`. If anything has that name, including a dangling link, the next
   numbered name is used.
 - `add_file` writes a temporary file and renames it into place, so a link at the
   destination is replaced and its target is not written.
 - `slow_copy_start` creates its `temp_path` exclusively in both `materialize` and `run`.
   The scenario chooses that name and the journal records it, so an occupied name is a
   failure and not a rename.
-- `slow_copy_commit` in `materialize` renames only the file that its start created. If
-  another event has put something else at `temp_path`, the commit fails. The check
+- ffmpeg writes exactly the temporary file. Image outputs get an option that turns off
+  derived names, subtitle extraction names its format, and an output extension that is not
+  a known single-file container or image format is a failure.
+- A slow copy writes to and renames only the file that its start created, in both
+  `materialize` and `run`. If another event has put something else at `temp_path`, the
+  next write or the commit fails. The check
   compares type, size and modification time as well as the inode number, because a
   filesystem can reuse the number.
 - Hierarchy temporary names and destinations count a dangling link as occupied.
@@ -78,6 +81,8 @@ This covers the filesystem, slow-copy, media, sidecar and corruption handlers in
   link points at, inside `library/` only, as `touch` and `chmod` do. They write no
   content. A crash between removing and creating a link leaves a run without a success
   sentinel; recovery is a new run.
+- **Limit:** paths are compared by spelling. On a filesystem that ignores case, a move
+  to a case variant of the link's own target is not detected. The effect stays in `library/`.
 - **Assumed:** no other process changes the run directory during a command.
 - **Out of scope:** links planted between commands (#274); dangling links as a scenario
   feature (#195).
@@ -99,5 +104,6 @@ This covers the filesystem, slow-copy, media, sidecar and corruption handlers in
 There is no schema, CLI or journal change. Existing run directories are not rewritten.
 Replaying a bundle with moved links gives corrected links. Scenarios in which
 a slow copy and another asset use the same `temp_path`, or in which an event names a path
-whose folder is outside `library/`, now fail.
+whose folder is outside `library/`, now fail. Recorded commands for image posters, embedded
+cover art and subtitle extraction have extra output options; the bytes are the same.
 `docs/user/python-api.md` keeps its trusted-input warning and says what #274 leaves open.

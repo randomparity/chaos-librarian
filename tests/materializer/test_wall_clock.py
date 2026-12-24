@@ -57,6 +57,7 @@ from chaos_librarian.materializer.errors import (
     TimelineUnsupportedError,
 )
 from chaos_librarian.materializer.phase_b import dispatch as dispatch_mod
+from chaos_librarian.materializer.phase_b.filesystem import file_identity
 from chaos_librarian.materializer.runtime import wall_clock
 from tests.materializer.audio_recipe_helpers import AUDIO_NOISE_SCENARIO
 
@@ -1250,6 +1251,9 @@ def test_run_oracle_hash_failure_preserves_partial_actions(
 
 def test_slow_copy_partial_growth_writes_exact_prefix(tmp_path: Path) -> None:
     library = tmp_path / "library"
+    staged = library / "movies-hd" / "file.part"
+    staged.parent.mkdir(parents=True)
+    staged.touch()
     session = wall_clock.WallClockSlowCopySession(
         start_event_id="copy_start",
         asset_id="asset_main",
@@ -1259,9 +1263,12 @@ def test_slow_copy_partial_growth_writes_exact_prefix(tmp_path: Path) -> None:
         start_logical_ns=0,
         commit_logical_ns=10,
         total_bytes=10,
+        staged=file_identity(staged),
     )
     wall_clock._grow_active_slow_copies(library, {"copy_start": session}, logical_ns=5)
-    assert (library / "movies-hd" / "file.part").read_bytes() == b"01234"
+    assert staged.read_bytes() == b"01234"
+    wall_clock._grow_active_slow_copies(library, {"copy_start": session}, logical_ns=7)
+    assert staged.read_bytes() == b"0123456"
 
 
 def test_slow_copy_growth_wraps_write_failure(tmp_path: Path) -> None:
@@ -1276,6 +1283,7 @@ def test_slow_copy_growth_wraps_write_failure(tmp_path: Path) -> None:
         start_logical_ns=0,
         commit_logical_ns=10,
         total_bytes=10,
+        staged=(),
     )
 
     with pytest.raises(FilesystemActionError) as exc_info:
@@ -1658,3 +1666,64 @@ def test_wall_clock_slow_copy_start_refuses_a_folder_outside_the_library(tmp_pat
 
     assert isinstance(exc_info.value.cause, PathContainmentError)
     assert list((tmp_path / "other").iterdir()) == []
+
+
+@pytest.mark.parametrize("linked", [True, False])
+@pytest.mark.parametrize("step", ["growth", "commit"])
+def test_wall_clock_slow_copy_does_not_write_to_a_replaced_file(
+    tmp_path: Path, step: str, linked: bool
+) -> None:
+    """WHY: other events can run before the commit when a network lag delays it."""
+    (tmp_path / "file.mkv").write_bytes(b"source")
+    (tmp_path / "other.mkv").write_bytes(b"other")
+    run_id = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    paths = {
+        "initial_path_at_start": "file.mkv",
+        "temp_path": "file.part",
+        "final_path": "final.mkv",
+    }
+    start = StartedJournalEntry(
+        schema_version=1,
+        scenario_id="sc",
+        run_id=run_id,
+        target_ids=["asset_main"],
+        event_id="copy_start",
+        logical_time_ns=0,
+        action=TimelineActionName.SLOW_COPY_START.value,
+        state_delta=paths,
+        phase=JournalPhase.STARTED,
+        temp_path="file.part",
+    )
+    commit = CommittedJournalEntry(
+        schema_version=1,
+        scenario_id="sc",
+        run_id=run_id,
+        target_ids=["asset_main"],
+        event_id="copy_commit",
+        logical_time_ns=10,
+        action=TimelineActionName.SLOW_COPY_COMMIT.value,
+        state_delta=paths,
+        phase=JournalPhase.COMMITTED,
+        related_event_id="copy_start",
+    )
+    state = _dispatch_state_with_library(tmp_path)
+    wall_clock._wall_clock_slow_copy_start(state, start, {"copy_start": 10})
+    staged = tmp_path / "file.part"
+    if linked:
+        staged.unlink()
+        staged.symlink_to("other.mkv")
+    else:
+        (tmp_path / "other.mkv").replace(staged)
+
+    def write() -> None:
+        if step == "growth":
+            wall_clock._grow_active_slow_copies(tmp_path, state.slow_copies, logical_ns=5)
+        else:
+            wall_clock._wall_clock_slow_copy_commit(state, commit)
+
+    with pytest.raises(FilesystemActionError) as exc_info:
+        write()
+
+    assert isinstance(exc_info.value.cause, FileExistsError)
+    assert staged.read_bytes() == b"other"
+    assert (tmp_path / "file.mkv").read_bytes() == b"source"

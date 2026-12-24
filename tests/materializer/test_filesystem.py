@@ -22,8 +22,8 @@ from chaos_librarian.contract.scenario import Asset, Scenario, TimelineActionNam
 from chaos_librarian.materializer.errors import FilesystemActionError
 from chaos_librarian.materializer.phase_b import filesystem as filesystem_module
 from chaos_librarian.materializer.phase_b.filesystem import (
-    _file_identity,
     apply_filesystem_action,
+    file_identity,
     make_filesystem_phase_b_context,
 )
 from chaos_librarian.topology import iter_asset_contexts
@@ -982,14 +982,17 @@ def test_slow_copy_refuses_a_folder_outside_the_library(
     assert list(other.iterdir()) == []
 
 
-def test_file_identity_differs_when_an_inode_number_is_reused(tmp_path: Path) -> None:
+def test_file_identity_differs_when_an_inode_number_is_reused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """WHY: some filesystems give a new entry the number of the file just removed."""
     staged = tmp_path / "staged"
     staged.write_bytes(b"staged")
     link = tmp_path / "link"
     link.symlink_to("staged")
-    before = staged.lstat()
+    before = file_identity(staged)
     reused = list(link.lstat())
-    reused[stat.ST_INO] = before.st_ino
+    reused[stat.ST_INO] = staged.lstat().st_ino
+    monkeypatch.setattr(Path, "lstat", lambda _path: os.stat_result(reused))
 
-    assert _file_identity(os.stat_result(reused)) != _file_identity(before)
+    assert file_identity(link) != before
