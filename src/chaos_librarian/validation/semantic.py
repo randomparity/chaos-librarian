@@ -29,6 +29,9 @@ from chaos_librarian.validation.rules.hierarchy.rules import (
 from chaos_librarian.validation.rules.media.extract_track_unknown import (
     rule_extract_track_unknown,
 )
+from chaos_librarian.validation.rules.media.ffmpeg_output_format import (
+    rule_ffmpeg_output_format,
+)
 from chaos_librarian.validation.rules.media.import_source import rule_import_source
 from chaos_librarian.validation.rules.media.materialize_media_matrix import (
     rule_materialize_media_matrix,
@@ -104,6 +107,7 @@ _RULES: list[Rule] = [
     rule_sidecar_target,
     rule_extract_track_unknown,
     rule_create_sidecar_content,
+    rule_ffmpeg_output_format,
 ]
 
 

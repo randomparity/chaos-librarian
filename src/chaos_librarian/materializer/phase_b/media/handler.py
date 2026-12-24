@@ -61,7 +61,7 @@ from chaos_librarian.materializer.tooling.ffmpeg import BITEXACT_FLAGS, run_ffmp
 from chaos_librarian.materializer.tooling.probe import probe_file
 from chaos_librarian.materializer.tooling.recipes import srt_payload
 from chaos_librarian.materializer.tooling.subtitles import subtitle_payload_bytes
-from chaos_librarian.media_matrix import AUDIO_ENCODER_BY_CODEC
+from chaos_librarian.media_matrix import AUDIO_ENCODER_BY_CODEC, SUBTITLE_CODEC_BY_CONTAINER
 
 
 def _coerce_str_keyed_dict(value: object) -> dict[str, object] | None:
@@ -192,15 +192,6 @@ class _CreateSidecarRequest:
     image_format: PosterImageFormat | None
 
 
-_SUBTITLE_CODEC_BY_CONTAINER: Final[dict[str, str]] = {
-    "mkv": "srt",
-    "webm": "srt",
-    "mp4": "mov_text",
-    "m4v": "mov_text",
-    "mov": "mov_text",
-}
-
-
 # ffmpeg's ``-ac`` flag requires an integer channel count; scenario authors
 # write natural layout names such as ``"stereo"`` / ``"5.1"``.
 _CHANNEL_COUNT_BY_NAME: Final = AUDIO_CHANNEL_COUNTS_BY_NAME
@@ -228,11 +219,11 @@ def _subtitle_codec_for_container(container_ext: str) -> str:
     containers raise ValueError; the per-action handler wraps that in
     a MediaActionError so the user sees E_MATERIALIZE_MEDIA_FAILED.
     """
-    codec = _SUBTITLE_CODEC_BY_CONTAINER.get(container_ext.lower())
+    codec = SUBTITLE_CODEC_BY_CONTAINER.get(container_ext.lower())
     if codec is None:
         raise ValueError(
             f"unsupported container {container_ext!r} for subtitle codec selection; "
-            f"supported: {sorted(_SUBTITLE_CODEC_BY_CONTAINER)}"
+            f"supported: {sorted(SUBTITLE_CODEC_BY_CONTAINER)}"
         )
     return codec
 
@@ -681,7 +672,7 @@ def _apply_embed_subtitle(ctx: MediaPhaseBContext, entry: JournalEntry) -> Media
     """ffmpeg muxes the sidecar into the asset; unlinks the sidecar after success.
 
     The output container's extension selects the in-container subtitle
-    codec via ``_subtitle_codec_for_container`` (mkv/webm → ``srt``;
+    codec via ``_subtitle_codec_for_container`` (mkv → ``srt``;
     mp4/m4v/mov → ``mov_text``; others raise ValueError, which is
     wrapped in MediaActionError). The sidecar file is unlinked only
     after the atomic rename succeeds — if ffmpeg fails, the sidecar

@@ -25,6 +25,16 @@ rule is in [Scenario authoring](scenario-authoring.md#entity-ids).
 An older version accepted these ids. A run directory or replay bundle that holds one
 can no longer be stepped or replayed: fix the scenario and plan it again.
 
+## `E_MATERIALIZE_UNSUPPORTED`
+
+The scenario asks for media that `materialize` cannot make, such as an unsupported codec or
+output format. The message names the problem. For an output extension, change the reported
+field, or the earlier event that gave the asset that extension. The accepted extensions are in
+[Scenario authoring](scenario-authoring.md#output-formats).
+
+An older version did not check output extensions. An existing run or replay bundle that holds
+an unsupported one can no longer be stepped, replayed or visualized.
+
 ## `E_LIFECYCLE_INVALID`
 
 Check event ordering for `add_file`, `delete_file`, `move_asset`, and
