@@ -25,8 +25,8 @@ then fails in `materialize` with exit code 5.
 
 The table that selects a subtitle codec for `embed_subtitle` moves there from the media
 handler. It is the shorter list of containers that event can write. Its `webm` entry goes: it
-selects SRT, and ffmpeg accepts only WebVTT subtitles in `webm`, so that event always failed. The private tables in
-`phase_b/content.py` and `phase_b/media/handler.py` are removed.
+selects SRT, and ffmpeg accepts only WebVTT subtitles in `webm`, so that event always failed.
+The private tables in `phase_b/content.py` and `phase_b/media/handler.py` are removed.
 
 With ffmpeg 8.1.3, a file-open trace shows one created file, the given name, for each added
 format and for a name that contains `%d`. `mka` and `nut` have their own writers. `jxl` uses the
