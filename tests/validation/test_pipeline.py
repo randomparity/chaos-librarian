@@ -173,6 +173,27 @@ class TestIssueCollectorLocResolution:
         assert collector.issues[0].column == 0
 
 
+@pytest.mark.parametrize("action", ["[a]", "{name: a}"])
+def test_non_string_action_reports_field_and_continues(tmp_path: Path, action: str) -> None:
+    path = _write(
+        tmp_path,
+        "timeline:\n"
+        "  - id: bad\n"
+        "    at: 1s\n"
+        f"    action: {action}\n"
+        "  - id: later\n"
+        "    at: bad-duration\n"
+        "    action: delete_file\n"
+        "    target: missing\n",
+    )
+    report = run_validation(prepare_run_input(path))
+    assert not report.ok
+    assert any(i.path == "$.timeline[0].action" and i.line == 4 for i in report.issues)
+    assert any(
+        i.code == codes.E_DURATION_SYNTAX and i.path == "$.timeline[1].at" for i in report.issues
+    )
+
+
 class TestRunValidationReportSorting:
     """Issues are sorted by (line, column, code) for stable output.
 
