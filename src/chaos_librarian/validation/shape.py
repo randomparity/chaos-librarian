@@ -51,6 +51,9 @@ def run_shape_pass(run_input: RunInput, collector: IssueCollector) -> None:
             else:
                 message = entry["msg"]
             loc = tuple(entry["loc"])
+            match loc:
+                case ("timeline", int()) if pydantic_type == "union_tag_invalid":
+                    loc = (*loc, "action")
             collector.add(
                 code=code,
                 severity=ValidationSeverity.ERROR,

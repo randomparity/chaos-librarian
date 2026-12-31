@@ -93,15 +93,15 @@ def _iter_timeline_events(raw: _RawMapping) -> Iterator[tuple[int, _RawMapping]]
     """Yield ``(idx, event)`` for each well-shaped event under ``raw["timeline"]``.
 
     Centralizes the iterate-and-narrow preamble every timeline-walking rule
-    needs. Malformed events (non-mapping) are skipped silently — the shape
-    pass already reported them.
+    needs. The shape pass reports non-mappings and invalid action types.
+    Keep unhashable action values out of the rules' set and dict lookups.
     """
     timeline = _as_list(raw.get("timeline"))
     if timeline is None:
         return
     for idx, event_obj in enumerate(timeline):
         event = _as_mapping(event_obj)
-        if event is None:
+        if event is None or ("action" in event and not isinstance(event["action"], str)):
             continue
         yield idx, event
 
